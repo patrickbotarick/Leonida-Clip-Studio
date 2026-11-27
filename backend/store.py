@@ -121,7 +121,39 @@ def recover():
                 progress=None,
             )
             put("jobs", job)
+            if job["kind"] == "export":
+                interrupted_export(job, "interrupted")
     for project in all_rows("projects"):
         if project.get("status") == "uploading":
             project["status"] = "upload_interrupted"
             put("projects", project)
+
+
+def interrupted_export(job, state="cancelled"):
+    p = get("projects", job["project_id"])
+    e = next((e for e in p.get("exports", []) if e["job_id"] == job["id"]), None)
+    if e:
+        e.update(outcome=state, complete=False)
+        completed = {c["id"] for c in e.get("cuts", [])}
+        failed = {c["cut_id"] for c in e.get("errors", [])}
+        for c in p.get("suggestions", []):
+            if c["id"] in job["config"]["ids"] and c["id"] not in completed | failed:
+                e.setdefault("errors", []).append(
+                    dict(
+                        cut_id=c["id"],
+                        title=c["title"],
+                        error="Render cancelado/interrompido antes da validação.",
+                    )
+                )
+        put("projects", p)
+        manifest = project_dir(p["id"]) / "exports" / job["id"] / "projeto.json"
+        if manifest.is_file():
+            try:
+                saved = json.loads(manifest.read_text(encoding="utf-8"))
+                saved.update(
+                    outcome=state, processing_finished=False, errors=e.get("errors", [])
+                )
+                atomic_json(manifest, saved)
+            except (OSError, ValueError):
+                # SQLite remains authoritative if the disk cannot update the optional manifest.
+                pass

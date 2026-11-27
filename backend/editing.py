@@ -1,6 +1,5 @@
 """Versioned, non-destructive clip documents. Times always refer to original media."""
 
-import copy
 import json
 import time
 
@@ -56,7 +55,10 @@ class Block(Strict):
 
 
 class CaptionStyle(Strict):
-    font: str = Field(default="Arial", pattern="^(Arial|Verdana|Trebuchet MS)$")
+    font: str = Field(
+        default="Arial", min_length=1, max_length=150, pattern=r"^[^,\r\n{}\\]+$"
+    )
+    background_opacity: float = Field(default=1, ge=0, le=1)
     size: int = Field(default=54, ge=20, le=100)
     color: str = Field(default="#FFFFFF", pattern="^#[0-9a-fA-F]{6}$")
     highlight: str = Field(default="#39D7E8", pattern="^#[0-9a-fA-F]{6}$")
@@ -84,12 +86,49 @@ class TitleLayer(Strict):
     background: bool = True
 
 
+class SourceAudio(Strict):
+    volume: float = Field(default=1, ge=0, le=2)
+    muted: bool = False
+
+
+class TimedAsset(Strict):
+    asset_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    source_start: float = Field(default=0, ge=0)
+    clip_start: float = Field(default=0, ge=0)
+    duration: float = Field(gt=0)
+    volume: float = Field(default=0.2, ge=0, le=2)
+
+
+class Music(TimedAsset):
+    fade_in: float = Field(default=0, ge=0, le=60)
+    fade_out: float = Field(default=0, ge=0, le=60)
+    loop: bool = False
+
+
+class ExtraVideo(TimedAsset):
+    x: float = Field(default=0.55, ge=0, le=1)
+    y: float = Field(default=0.55, ge=0, le=1)
+    w: float = Field(default=0.4, gt=0, le=1)
+    h: float = Field(default=0.3, gt=0, le=1)
+    fit: str = Field(default="contain", pattern="^(contain|cover)$")
+    audio_enabled: bool = False
+
+    @model_validator(mode="after")
+    def bounds(self):
+        if self.x + self.w > 1.00001 or self.y + self.h > 1.00001:
+            raise ValueError("A camada adicional deve permanecer dentro do canvas.")
+        return self
+
+
 class Edit(Strict):
     version: int = Field(default=0, ge=0)
     layout: Layout = Field(default_factory=Layout)
     captions: list[Block] = Field(default_factory=list, max_length=2000)
     caption_style: CaptionStyle = Field(default_factory=CaptionStyle)
     title_layer: TitleLayer = Field(default_factory=TitleLayer)
+    source_audio: SourceAudio = Field(default_factory=SourceAudio)
+    music: Music | None = None
+    extra_video: ExtraVideo | None = None
 
 
 def normalize_text(text):
@@ -149,7 +188,7 @@ def initial_blocks(project, cut):
 
 def document(project, cut):
     if cut.get("edit"):
-        return copy.deepcopy(cut["edit"])
+        return Edit.model_validate(cut["edit"]).model_dump()
     return Edit(
         captions=initial_blocks(project, cut),
         title_layer=TitleLayer(

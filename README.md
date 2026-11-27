@@ -1,8 +1,66 @@
 # Leonida Clip Studio
 
 Aplicativo local: **Importar → Analisar → Escolher cortes → Editar → Exportar**.
-A versão 0.2 evolui o protótipo, preservando projetos, originais e exportações.
+A versão 0.3 evolui o protótipo, preservando projetos, originais e exportações.
 Interface PT-BR para gameplay e comentários do canal Código Leonida.
+
+## Novidades 0.3 — exportação recuperada e edição básica
+
+A falha `could not convert string to float: 'N/A'` foi reproduzida no corte
+original de 255,33–314,86 s: o FFmpeg começou com `out_time_us=N/A`, e o parser
+abortou o processo. Agora o progresso é lido incrementalmente; campos vazios,
+incompletos ou não finitos não interrompem o render. Sem medição, o indicador é
+indeterminado. A proteção verifica atividade/saída/crescimento por 15 minutos,
+sem considerar a ausência de timestamp uma prova de travamento.
+
+Em **Exportados**, cada tentativa distingue todos/alguns/nenhum vídeo concluído,
+cancelamento e interrupção. Arquivos auxiliares não representam sucesso de vídeo.
+Somente MP4 validado é promovido atomicamente e disponibilizado: tamanho, streams,
+duração, resolução e decodificação completa de vídeo/áudio. Há **Reproduzir resultado**,
+**Baixar MP4**, SRT, metadados e localização selecionável para copiar. A rota oferece
+reprodução inline, download como anexo e requisições Range. Se o arquivo sumir,
+informa que é necessário exportar novamente. Nova tentativa por falha inclui
+somente os cortes que falharam, mantendo resultados anteriores.
+
+Exportações 0.1 que guardavam somente nomes de arquivo oferecem **Validar MP4
+existente**. A tarefa confere o manifesto e a mídia, registra metadados de entrega
+e libera o download sem regravar os arquivos históricos.
+
+No editor:
+
+- **Áudio**: original de 0–200%, silenciar/restaurar; música local MP3/WAV/M4A,
+  entrada na música, entrada relativa no clipe, duração, ganho, fades e repetição
+  opcional (inicialmente desligada). Sem repetição, o restante fica sem música.
+- **Vídeo adicional**: uma camada MP4/MKV/MOV/WebM, trecho de entrada, posição na
+  linha do tempo, duração, posição/tamanho normalizados, ajustar/preencher ou
+  canvas inteiro. Seu áudio começa desativado; pode ser habilitado com ganho próprio.
+- **Legendas → Estilo e margens**: busca de fontes locais verificadas, amostra e
+  importação TTF/OTF estática para o projeto; fonte ausente gera aviso. O navegador
+  recebe o arquivo selecionado, e ASS usa a mesma família/arquivo disponível.
+  Há fundo sólido ou semitransparente. Fontes do Windows não são distribuídas no Git.
+
+Ordem das camadas: composição principal → vídeo adicional → legendas → título.
+O original só tem uma contribuição de áudio, mesmo em layouts duplos. A mistura
+não aumenta sinais automaticamente: `amix normalize=0` e limitador com margem
+de pico; exportação mantém a duração do clipe. Ganhos/fades no navegador são
+aproximados pelo Web Audio; a prévia fiel usa exatamente o pipeline FFmpeg final.
+
+O render curto começa no **cursor atual**: posicione-o sobre música/camada para
+conferir. Mudança de revisão/trecho sinaliza render desatualizado. As novas operações
+entram no autosave, histórico persistente e manifesto. Edições 0.2 recebem padrões
+compatíveis: original 100%, sem música e sem camada adicional. Importações são
+cópias na área gerenciada, sem sobrescrever arquivos externos. Remover do corte
+mantém o arquivo gerenciado para permitir desfazer.
+
+Limites desta etapa: uma música e uma camada adicional por corte, mídia adicional
+até 2 GiB e fonte até 30 MiB. Fontes variáveis/coleções e transições complexas não
+são suportadas. Uma importação adicional mostra estado indeterminado enquanto
+valida e prepara um proxy compatível; não inventa percentual. Não há separação
+de voz/instrumentos nem biblioteca comercial.
+
+Detalhes técnicos: [filtros FFmpeg](https://ffmpeg.org/ffmpeg-filters.html) e
+[leitura de fontes fontTools](https://fonttools.readthedocs.io/en/latest/ttLib/ttFont.html).
+fontTools 4.69.1 está fixado nos arquivos de dependências.
 
 ## Instalar e abrir
 
@@ -129,8 +187,9 @@ prévia. SRT corrigido salvo pode ser baixado pelo editor.
 
 Exporte pelo editor ou por seleção na galeria. A confirmação informa quando
 aprovará cortes pendentes/descartados. Escolha vertical 1080×1920 com composição
-revisada ou horizontal com quadro original, uma faixa de áudio ou sem áudio,
-e incorporação de legendas/título ativado.
+revisada ou horizontal com quadro original. Escolha a faixa original e a incorporação
+de legendas/título. A opção sem áudio original mantém música/camada conforme suas
+edições. A saída final contém uma única faixa com a mistura, quando houver áudio.
 
 Cada corte gera MP4 H.264/AAC e SRT. Manifesto JSON inclui layout, recortes,
 título, legendas, justificativas e faixa; CSV é para consulta, sem promessa de

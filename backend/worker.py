@@ -3,6 +3,7 @@
 import json
 import hashlib
 import sys
+import traceback
 
 from . import analysis, editing, exporting, media, transcription, youtube, rendering
 from .store import DATA, atomic_json, get, make_job, progress, project_dir, put
@@ -150,18 +151,68 @@ def execute(job_id):
             atomic_json(
                 cache_path, dict(suggestions=suggestions, note=project["analysis_note"])
             )
+    elif kind == "validate-export":
+        result = exporting.validate_legacy(project, config["export_id"], job_id)
+        job = get("jobs", job_id)
+        job.update(
+            status="done"
+            if result["outcome"] == "success"
+            else "partial"
+            if result["cuts"]
+            else "error",
+            stage="Exportação antiga validada"
+            if result["outcome"] == "success"
+            else "Falha ao validar exportação antiga",
+            progress=100 if result["outcome"] == "success" else None,
+            error="; ".join(e["error"] for e in result["errors"]) or None,
+        )
+        put("jobs", job)
+        return
     elif kind == "export":
         result = exporting.export(project, config, job_id)
         project.setdefault("exports", []).append(result)
+        put("projects", project)
+        job = get("jobs", job_id)
+        outcome = result["outcome"]
+        job.update(
+            status="done"
+            if outcome == "success"
+            else "partial"
+            if outcome == "partial"
+            else "error",
+            stage="Pronto para baixar"
+            if outcome == "success"
+            else "Alguns cortes exportados"
+            if outcome == "partial"
+            else "Nenhum corte exportado",
+            progress=100 if outcome == "success" else None,
+            error="; ".join(e["error"] for e in result["errors"])[:1800] or None,
+        )
+        put("jobs", job)
+        return
     elif kind == "clip-preview":
         cut = next(c for c in project["suggestions"] if c["id"] == config["cut_id"])
         edit = editing.document(project, cut)
-        name = f"clip-preview-{cut['id']}-{edit['version']}.mp4"
+        offset = config.get("offset", 0)
+        name = f"clip-preview-{cut['id']}-{edit['version']}-{round(offset * 1000)}.mp4"
         path = project_dir(project["id"]) / name
         temp = path.with_suffix(".partial.mp4")
-        rendering.render(project, cut, edit, temp, job_id, short=True, burn=True)
+        meta = rendering.render(
+            project, cut, edit, temp, job_id, short=True, burn=True, offset=offset
+        )
+        media.validate_render(
+            temp,
+            min(5, cut["end"] - cut["start"] - offset),
+            (1080, 1920),
+            bool(meta["audio"]),
+            job_id,
+        )
         temp.replace(path)
-        cut.update(render_preview=name, render_preview_version=edit["version"])
+        cut.update(
+            render_preview=name,
+            render_preview_version=edit["version"],
+            render_preview_offset=offset,
+        )
     elif kind == "clip-thumbnails":
         for c in project["suggestions"]:
             if c["id"] not in config["ids"]:
@@ -248,7 +299,5 @@ if __name__ == "__main__":
         logs = DATA / "logs"
         logs.mkdir(exist_ok=True)
         # Never record transcripts, request payloads or environment variables.
-        (logs / f"{key}.log").write_text(
-            type(exc).__name__ + ": " + str(exc)[:2000], encoding="utf-8"
-        )
+        (logs / f"{key}.log").write_text(traceback.format_exc(), encoding="utf-8")
         sys.exit(1)

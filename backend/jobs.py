@@ -89,6 +89,13 @@ class Supervisor:
                         progress=None,
                     )
                     put("jobs", current)
+                    if job["kind"] == "export":
+                        from .store import interrupted_export
+
+                        interrupted_export(
+                            current,
+                            "interrupted" if self.stop.is_set() else "cancelled",
+                        )
                     break
                 time.sleep(0.3)
             current = get("jobs", job["id"])

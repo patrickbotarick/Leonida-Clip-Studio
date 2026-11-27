@@ -1,4 +1,103 @@
-# Estado de desenvolvimento — 0.2 — 27/11/2026
+# Estado de desenvolvimento — 0.3 — 27/11/2026
+
+## Correção confirmada no projeto real
+
+Foram localizadas duas exportações do mesmo corte de 255,33–314,86 s, contendo
+apenas SRT/CSV/JSON, erro N/A e estado incorreto de conclusão. Uma terceira tentativa
+identificada reproduziu a falha sem editar parâmetros: traceback em media.run,
+na conversão float(out_time_us), e MP4 parcial de 48 bytes. Comando completo e
+traceback permanecem em data/validation/reproduction-*.log. Backup SQLite foi
+feito antes das alterações, em data/backups/before-v03-*.sqlite3.
+
+A tentativa corrigida do mesmo corte gerou MP4 H.264/AAC, 1080×1920, 60 fps,
+59,533333 s, 82,87 MiB e uma faixa estéreo. Foi reproduzido pela interface (tempo
+avançou, readyState 4) e baixado pelo botão. O arquivo entregue em Downloads
+teve SHA-256 idêntico ao resultado do projeto e decodificação integral sem erro.
+Todas as tentativas anteriores foram preservadas. Logs de processamento ficam em
+data/logs/<job>-media.log e traceback por corte em data/logs/<job>.log, sem envio ao Git.
+
+A nova tentativa acionada pelo botão da interface também concluiu: 83,25 MiB,
+mesmos limites/layout/legendas/faixa, 1080×1920 com pixels quadrados, reprodução
+observada com tempo avançando e readyState 4. A composição sintética de oito
+segundos com música/camada/fonte gerou 1,60 MiB, foi baixada pela interface e teve
+hash idêntico e decodificação integral. O card reproduziu imagem adicional e
+composição; Espaço nos botões reproduzir/pausar funcionou sem acionar dois players.
+
+Uma exportação real 0.1 com registro apenas de nomes também foi validada: manifesto,
+duração/streams/resolução e decodificação, resposta Range 206 e hashes idênticos de
+todos os arquivos antes/depois. O app oferece validação dos resultados antigos
+sem regravá-los. A regressão integrada correspondente foi reexecutada e passou.
+
+O parser agora consome chunks/linhas incrementalmente e tolera N/A, vazio,
+incompleto e não finito. Percentual de render limita-se a 99; a validação ainda
+precisa terminar. Sem timestamp, progresso é indeterminado. A proteção usa saída,
+stderr e crescimento do arquivo (15 minutos sem atividade), em vez de matar após
+180 segundos sem timestamp. FFprobe usa duração do contêiner, stream, ticks/base
+ou tag temporal válidos; se não há alternativa finita positiva, retorna erro claro.
+Frame rate desconhecido fica indeterminado, sem inventar zero.
+
+MP4 só é promovido atomicamente após probe e decodificação completa com xerror.
+Rotas negam parciais/caminhos fora da pasta/resultados não publicados, servem MP4
+como inline ou anexo e suportam Range. Resultados distinguem total/parcial/falha,
+cancelamento/interrupção; retomada não refaz vídeos já concluídos.
+
+## Edição 0.3 integrada
+
+Volume original 0–200%/mute/restaurar; música local com entradas, duração, ganho,
+fades e repetição; uma camada de vídeo adicional com recorte temporal, geometria,
+encaixe e áudio opcional desligado por padrão. Imagem adicional fica sob legendas
+e título. A mistura inclui o original uma vez, sem normalização de ganho para cima,
+com limitador e duração fixa. Texto e título mantêm tempos absolutos do original;
+camadas adicionais usam entrada relativa ao clipe e entrada própria do arquivo.
+
+Novos campos recebem padrões compatíveis ao ler edições antigas. Participam do
+autosave, histórico e manifesto; mídia adicional é copiada para o projeto.
+Remover uma referência não apaga o arquivo, permitindo desfazer. O render fiel
+usa o cursor como início, mesma composição/mistura/ASS e revisão no nome do cache.
+
+fontTools 4.69.1 valida fontes TTF/OTF estáticas com cmap/contornos. Catálogo local
+seleciona faces regulares; o arquivo é servido ao navegador e a família ao libass.
+Fontes importadas ganham família exclusiva dentro da cópia gerenciada, evitando
+colisão com fontes instaladas. Fonte ausente é erro útil, sem substituição silenciosa.
+O teste real verificou pixels de texto e fontselect do libass para a família importada.
+Fontes do Windows não são versionadas ou distribuídas com o aplicativo.
+
+## Validação 0.3
+
+Suíte ampliada: **80 testes passaram**, com os 59 testes anteriores mantidos.
+Inclui parser/metadados controlados, cancelamento de processo real, job de
+exportação com FFmpeg real e telemetria inválida injetada, estados total/parcial,
+Range/download/arquivo removido, importações via API, histórico, fonte ausente,
+volume zero/padrão, fades medidos por frequência e camada testada por pixels.
+Vídeos sintéticos distinguem regiões/tempos; não foram usados como prova editorial.
+Build e typecheck passaram.
+
+YouTube foi testado novamente em projeto novo: jNQXAC9IVRw, consulta, download
+confirmado até 720p, união, 320×240/15 fps/19,028 s, cache íntegro reutilizado e
+exportação vertical validada de um intervalo manual de cinco segundos. Relatório
+local em data/validation/youtube-v03.json. Não houve cookies ou conteúdo privado.
+
+Pela interface foram verificados volume, restauração, busca/aplicação de fonte,
+reabertura dos parâmetros adicionais, linha do tempo, mudança de ganho e render
+fiel de cinco segundos com as três camadas. Uploads adicionais/fontes foram
+validados pelo endpoint real e por testes integrados. A automação do seletor do
+Chrome ficou bloqueada pela configuração de acesso a arquivos da extensão;
+isso não foi registrado como sucesso de upload pela interface. O download pela
+interface foi efetivamente concluído.
+
+## Limitações atuais
+
+- Uma música e um vídeo adicional por corte; sem montagem ilimitada/transições.
+- Navegador representa fontes, fades, limiter e sincronização de forma aproximada;
+  o render curto é a conferência fiel. Importações de vídeo adicional preparam proxy
+  completo com indicador indeterminado, podendo demorar em arquivos longos.
+- Fontes variáveis/TTC não são suportadas. Projetos que usam fonte instalada
+  precisam dessa fonte ou de nova importação ao mudar de computador.
+- Arquivos adicionais até 2 GiB; fontes até 30 MiB. Mídia gerenciada removida fora
+  do app exige nova importação. Sem separação de voz/instrumentos.
+- Avaliação editorial e desempenho em gravações de várias horas continuam pendentes.
+
+## Histórico técnico 0.2
 
 Evolução do aplicativo existente, preservando dados e histórico. SQLite recebe
 somente uma tabela adicional de templates; projetos antigos continuam legíveis.

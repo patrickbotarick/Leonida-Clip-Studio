@@ -1,5 +1,37 @@
 # Primeiro teste com seu vídeo
 
+## Fluxo 0.3: MP4, áudio, camada e fontes
+
+1. Reabra o corte que falhou e exporte novamente. Em Exportados, espere **Pronto
+   para baixar**. SRT/CSV/JSON sozinhos não contam: deve existir resultado MP4
+   validado com tamanho, duração, resolução e botão de reprodução.
+2. Clique **Baixar MP4** e reproduza o arquivo baixado. Confira imagem/áudio do
+   trecho inteiro e o caminho selecionável. Mantenha as tentativas antigas para
+   comparação; em falha parcial, tente novamente somente os cortes com erro.
+3. No editor, abra **Áudio**. Compare volume 100%, zero, silenciar e restaurar.
+   Importe uma música local; configure entrada no arquivo, entrada relativa no
+   clipe, duração, ganho baixo e fades. Sem repetir, confira o silêncio musical
+   após seu fim; com repetir, confira que o vídeo não ganha duração.
+4. Abra **Vídeo adicional**, importe um vídeo identificável e selecione seu
+   trecho. Posicione a entrada alguns segundos depois do começo do clipe e
+   limite a duração. Ajuste tamanho/posição ou canvas inteiro. Fora do intervalo
+   deve reaparecer a composição principal. Seu áudio começa desligado.
+5. Confira que título/legendas aparecem sobre a camada. Em Legendas → Estilo e
+   margens, pesquise uma fonte, veja a amostra e importe TTF/OTF estática própria.
+   Se ausente, escolha outra ou importe novamente. Teste fundos sólido e translúcido.
+6. Posicione o cursor em um trecho com música/camada e gere a prévia fiel. Ela
+   deve começar nesse cursor, durar até cinco segundos e incluir a mistura.
+   Edite um ganho e confira o aviso de prévia antiga; gere outra após salvar.
+7. Use desfazer/refazer, volte à galeria e reabra. Recarregue a página e confira
+   todos os parâmetros. Correções de texto devem continuar específicas do corte;
+   alinhamento de palavras alteradas permanece invalidado.
+8. Exporte a composição completa e repita o download. Confira fim do vídeo,
+   faixa única, música/fades, intervalo da camada e fonte. Avalie separadamente
+   importação do YouTube para o projeto e download do MP4 final do aplicativo.
+
+Os dados sintéticos de validação ficam locais e identificados; não são prova
+de seleção editorial. Não apague mídia original nem resultados para executar o teste.
+
 ## Fluxo 0.2: link, galeria e montagem vertical
 
 1. Abra pelo .bat. Em Novo vídeo, cole um link individual e consulte título,

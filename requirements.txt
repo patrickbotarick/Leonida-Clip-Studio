@@ -6,3 +6,4 @@ httpx==0.28.1
 imageio-ffmpeg==0.6.0
 pytest==8.3.5
 yt-dlp[default]==2026.11.23
+fonttools==4.69.1

@@ -3,7 +3,7 @@
 import textwrap
 from pathlib import Path
 
-from . import editing, media
+from . import editing, media, assets
 
 
 def even(value):
@@ -54,7 +54,13 @@ def ass_document(edit, start, end):
         ("Caption", st),
         ("Title", dict(st, **{k: title[k] for k in ("size", "color", "background")})),
     ]:
-        header += f"Style: {name},{st['font']},{style['size']},{ass_color(style['color'])},{ass_color(st['highlight'])},{ass_color(st['outline_color'])},&H801A1310,-1,0,0,0,100,100,0,0,{3 if style['background'] else 1},{st['outline']},0,5,30,30,30,1\n"
+        alpha = round(255 * (1 - st.get("background_opacity", 1)))
+        outline_color = (
+            f"&H{alpha:02X}1A1310"
+            if style["background"]
+            else ass_color(st["outline_color"])
+        )
+        header += f"Style: {name},{st['font']},{style['size']},{ass_color(style['color'])},{ass_color(st['highlight'])},{outline_color},&H{alpha:02X}1A1310,0,0,0,0,100,100,0,0,{3 if style['background'] else 1},{st['outline']},0,5,30,30,30,1\n"
     header += "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     events = []
 
@@ -149,7 +155,9 @@ def ass_document(edit, start, end):
     return header + "".join(events)
 
 
-def graph(project, edit, subtitles=None, width=1080, height=1920):
+def graph(
+    project, edit, subtitles=None, width=1080, height=1920, extra_index=None, offset=0
+):
     layout = edit["layout"]
     boxes = editing.frames(layout)
     source = f"0:{project['meta']['video_index']}"
@@ -211,18 +219,111 @@ def graph(project, edit, subtitles=None, width=1080, height=1920):
             )
             + "[composed]"
         )
+    filters.append("[composed]setsar=1[squarepixels]")
+    if extra_index is not None:
+        layer = edit["extra_video"]
+        w, h = even(width * layer["w"]), even(height * layer["h"])
+        fit = layer["fit"]
+        transform = f"scale={w}:{h}:force_original_aspect_ratio={'increase' if fit == 'cover' else 'decrease'}:force_divisible_by=2"
+        transform += (
+            f",crop={w}:{h}"
+            if fit == "cover"
+            else f",pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black"
+        )
+        begin = layer["clip_start"] - offset
+        a, _ = assets.asset(project, layer["asset_id"], "video")
+        length = min(layer["duration"], a["meta"]["duration"] - layer["source_start"])
+        filters.append(
+            f"[{extra_index}:v:0]trim=duration={length},setpts=PTS-STARTPTS+({begin})/TB,{transform},setsar=1[extra]"
+        )
+        filters.append(
+            f"[squarepixels][extra]overlay=x={round(layer['x'] * width)}:y={round(layer['y'] * height)}:enable='gte(t,{begin})*lt(t,{begin + length})':eof_action=pass:repeatlast=0[layered]"
+        )
+    else:
+        filters.append("[squarepixels]null[layered]")
     if subtitles:
         path = Path(subtitles).as_posix().replace(":", "\\:").replace("'", "'\\\\''")
-        filters.append(f"[composed]ass=filename='{path}'[outv]")
+        fontdir = (
+            assets.font_file(project, edit["caption_style"]["font"])
+            .parent.as_posix()
+            .replace(":", "\\:")
+            .replace("'", "'\\\\''")
+        )
+        filters.append(f"[layered]ass=filename='{path}':fontsdir='{fontdir}'[outv]")
     else:
-        filters.append("[composed]null[outv]")
+        filters.append("[layered]null[outv]")
     return ";".join(filters)
 
 
-def render(project, cut, edit, path, job_id=None, short=False, burn=True):
+def audio_graph(project, edit, track, inputs, duration, offset=0):
+    filters = []
+    labels = []
+    settings = edit.get("source_audio", {"volume": 1, "muted": False})
+    if track is not None:
+        gain = 0 if settings["muted"] else settings["volume"]
+        filters.append(
+            f"[0:{track}]asetpts=PTS-STARTPTS,volume={gain},apad,atrim=duration={duration}[originalaudio]"
+        )
+        labels.append("[originalaudio]")
+    for key, index in inputs.items():
+        layer = edit[key]
+        a, _ = assets.asset(
+            project, layer["asset_id"], "music" if key == "music" else "video"
+        )
+        if (
+            not a["meta"]["audio"]
+            or key == "extra_video"
+            and not layer["audio_enabled"]
+        ):
+            continue
+        available = a["meta"]["duration"] - layer["source_start"]
+        length = (
+            layer["duration"]
+            if layer.get("loop")
+            else min(layer["duration"], available)
+        )
+        chain = f"[{index}:a:0]asetpts=PTS-STARTPTS,aresample=48000"
+        if layer.get("loop"):
+            chain += f",aloop=loop=-1:size={max(1, round(available * 48000))}"
+        chain += f",atrim=duration={length},volume={layer['volume']}"
+        if key == "music":
+            fadein = min(layer["fade_in"], length)
+            fadeout = min(layer["fade_out"], length)
+            if fadein:
+                chain += f",afade=t=in:st=0:d={fadein}"
+            if fadeout:
+                chain += f",afade=t=out:st={max(0, length - fadeout)}:d={fadeout}"
+        chain += f",adelay={round(layer['clip_start'] * 1000)}:all=1,apad,atrim=start={offset}:duration={duration},asetpts=PTS-STARTPTS[{key}audio]"
+        filters.append(chain)
+        labels.append(f"[{key}audio]")
+    if not labels:
+        return "", False
+    filters.append(
+        "".join(labels)
+        + f"amix=inputs={len(labels)}:duration=longest:normalize=0:dropout_transition=0,alimiter=limit=0.95:level=0:latency=1,atrim=duration={duration}[outa]"
+    )
+    return ";".join(filters), True
+
+
+def render(
+    project,
+    cut,
+    edit,
+    path,
+    job_id=None,
+    short=False,
+    burn=True,
+    offset=0,
+    horizontal=False,
+):
+    edit = editing.Edit.model_validate(edit).model_dump()
+    assets.validate(project, edit, check_font=burn)
+    offset = (
+        max(0, min(offset, max(0, cut["end"] - cut["start"] - 0.1))) if short else 0
+    )
     start, end = (
-        cut["start"],
-        min(cut["end"], cut["start"] + 5) if short else cut["end"],
+        cut["start"] + offset,
+        min(cut["end"], cut["start"] + offset + 5) if short else cut["end"],
     )
     ass = Path(path).with_suffix(".ass")
     ass.write_text(ass_document(edit, start, end), encoding="utf-8")
@@ -235,21 +336,45 @@ def render(project, cut, edit, path, job_id=None, short=False, burn=True):
         start,
         "-i",
         project["source"],
+    ]
+    inputs = {}
+    for key, kind in [("music", "music"), ("extra_video", "video")]:
+        layer = edit.get(key)
+        if layer:
+            _, source = assets.asset(project, layer["asset_id"], kind)
+            inputs[key] = len(inputs) + 1
+            args += ["-ss", layer["source_start"], "-i", source]
+    width, height = (
+        (even(project["meta"]["width"]), even(project["meta"]["height"]))
+        if horizontal
+        else (1080, 1920)
+    )
+    if horizontal:
+        edit["layout"] = editing.Layout().model_dump()
+    vf = graph(
+        project,
+        edit,
+        ass if burn else None,
+        width,
+        height,
+        inputs.get("extra_video"),
+        offset,
+    )
+    af, has_audio = audio_graph(project, edit, track, inputs, end - start, offset)
+    args += [
         "-t",
         end - start,
         "-filter_complex",
-        graph(project, edit, ass if burn else None),
+        vf + (";" + af if af else ""),
         "-map",
         "[outv]",
     ]
-    args += (
-        ["-map", f"0:{track}", "-c:a", "aac", "-b:a", "192k"]
-        if track is not None
-        else ["-an"]
-    )
+    args += ["-map", "[outa]", "-c:a", "aac", "-b:a", "192k"] if has_audio else ["-an"]
     media.ffmpeg(
         [
             *args,
+            "-loglevel",
+            "verbose",
             "-c:v",
             "libx264",
             "-preset",
@@ -264,6 +389,6 @@ def render(project, cut, edit, path, job_id=None, short=False, burn=True):
         ],
         job_id,
         end - start,
-        "Renderizando prévia fiel" if short else "Exportando composição revisada",
+        "Renderizando prévia fiel" if short else "Renderizando composição revisada",
     )
     return media.probe(path)

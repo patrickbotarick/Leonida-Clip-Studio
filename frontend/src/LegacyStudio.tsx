@@ -645,7 +645,7 @@ function App({ projectId }: { projectId?: string }) {
                 <h2>{project.name}</h2>
                 <p>
                   {project.meta
-                    ? `${project.meta.width} × ${project.meta.height} · ${project.meta.fps.toFixed(2)} fps · ${time(project.meta.duration)} · ${tracks.length} faixa(s) de áudio`
+                    ? `${project.meta.width} × ${project.meta.height} · ${project.meta.fps?.toFixed(2) ?? 'indeterminado'} fps · ${time(project.meta.duration)} · ${tracks.length} faixa(s) de áudio`
                     : "Inspeção e preparação da prévia local"}
                 </p>
               </div>

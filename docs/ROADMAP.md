@@ -1,5 +1,20 @@
 # Roadmap — Leonida Clip Studio
 
+## Evolução 0.3 — recuperação da exportação e edição básica
+
+- [x] Reproduzir o erro real no corte de 255 s, preservando tentativas anteriores e backup SQLite.
+- [x] Parser incremental tolerante a N/A; metadados finitos, alternativas de duração e proteção por atividade.
+- [x] Validar e promover MP4 atomicamente; estados total/parcial/falha/cancelamento; nova tentativa dos cortes com falha.
+- [x] Reprodução e download pela interface; conferir hash e decodificação do arquivo baixado.
+- [x] Volume original, música com tempos/ganho/fades/repetição e mistura sem duplicação.
+- [x] Uma camada adicional com trecho, geometria, encaixe e áudio opcional, sob legendas/título.
+- [x] Fontes locais/TTF/OTF verificadas, busca/amostra, aviso de ausência e fundos de legenda.
+- [x] Migração por padrões, autosave/histórico/manifesto e render fiel a partir do cursor.
+- [x] YouTube real: consulta/download/união/cache e exportação do material importado.
+- [ ] Concluir revisão final da interface, documentação e publicação 0.3.
+
+Os registros 0.2 abaixo são históricos. Avaliação editorial continua pendente.
+
 ## Evolução 0.2 — geração, revisão e montagem vertical
 
 - [x] A. Importação YouTube: consulta, confirmação, qualidade, cache íntegro, tarefas e cancelamento.

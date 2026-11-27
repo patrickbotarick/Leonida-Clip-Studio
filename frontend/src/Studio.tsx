@@ -28,12 +28,14 @@ import {
   stamp,
   Template,
 } from "./domain";
+import { ExportResults } from "./ExportResults";
 import { Editor } from "./Editor";
 import { Composition } from "./Composition";
 import { LegacyStudio } from "./LegacyStudio";
+import { PreviewMixer } from "./MediaTools";
 
 type Diagnostic = {
-  ollama_runtime?: {name:string;size_vram:number;size:number}[];
+  ollama_runtime?: { name: string; size_vram: number; size: number }[];
   gpu: string;
   hardware: { cuda_validated: boolean; cuda_error?: string; model?: string };
   free_gb: number;
@@ -399,14 +401,14 @@ export function Studio() {
             </select>
           </label>
           <label>
-            Uma única faixa de saída
+            Faixa original na mistura · saída única
             <select
               value={output ?? ""}
               onChange={(e) =>
                 setOutput(e.target.value === "" ? null : +e.target.value)
               }
             >
-              <option value="">Sem áudio</option>
+              <option value="">Sem áudio original</option>
               {project.meta?.audio.map((t) => (
                 <option key={t.index} value={t.index}>
                   Faixa {t.index} ·{" "}
@@ -828,47 +830,11 @@ export function Studio() {
             </button>
           </section>
         ) : page === "exports" ? (
-          <section>
-            {!project ? (
-              <p>Escolha um projeto na navegação.</p>
-            ) : (
-              <>
-                <h2>{project.name}</h2>
-                {!project.exports.length && (
-                  <div className="empty-gallery">
-                    <Download size={30} />
-                    <h3>Nenhuma exportação ainda.</h3>
-                    <p>Selecione cortes na galeria ou exporte pelo editor.</p>
-                  </div>
-                )}
-                {project.exports.map((ex, i) => (
-                  <article className="panel export-entry" key={ex.job_id}>
-                    <h3>
-                      Exportação {i + 1}{" "}
-                      {ex.complete === false ? "· parcial / interrompida" : ""}
-                    </h3>
-                    <div className="download-list">
-                      {ex.files.map((f) => (
-                        <a
-                          key={f}
-                          href={`/api/projects/${key}/exports/${ex.job_id}/${encodeURIComponent(f)}`}
-                        >
-                          <Download size={14} />
-                          {f}
-                        </a>
-                      ))}
-                    </div>
-                    {ex.errors?.map((err) => (
-                      <details key={err.cut_id} className="warning">
-                        <summary>Falha no corte: {err.title}</summary>
-                        <pre>{err.error}</pre>
-                      </details>
-                    ))}
-                  </article>
-                ))}
-              </>
-            )}
-          </section>
+          project ? (
+            <ExportResults project={project} refresh={refresh} />
+          ) : (
+            <p>Escolha um projeto.</p>
+          )
         ) : page === "settings" ? (
           <section className="panel settings-content">
             <h2>Dispositivos e dependências</h2>
@@ -885,7 +851,11 @@ export function Studio() {
                   ? `Inferência real validada · ${diagnostic.hardware.model}`
                   : "GPU ainda não validada para transcrição"}
               </dd>
-              <dt>{diagnostic?.hardware.cuda_validated ? "Diagnóstico anterior" : "Motivo observado"}</dt>
+              <dt>
+                {diagnostic?.hardware.cuda_validated
+                  ? "Diagnóstico anterior"
+                  : "Motivo observado"}
+              </dt>
               <dd>
                 {diagnostic?.hardware.cuda_error ??
                   (diagnostic?.hardware.cuda_validated
@@ -933,7 +903,16 @@ export function Studio() {
               <pre>{JSON.stringify(project.benchmark, null, 2)}</pre>
             )}
             <h3>Ollama</h3>
-            <p className="small muted">{diagnostic?.ollama_runtime?.length?diagnostic.ollama_runtime.map(model=>`${model.name}: ${(model.size_vram/1024**3).toFixed(2)} GiB de VRAM reportados na leitura`).join(' · '):'Nenhum modelo ativo na leitura do diagnóstico; distribuição CPU/GPU não observada. Use Atualizar diagnóstico durante a avaliação.'}</p>
+            <p className="small muted">
+              {diagnostic?.ollama_runtime?.length
+                ? diagnostic.ollama_runtime
+                    .map(
+                      (model) =>
+                        `${model.name}: ${(model.size_vram / 1024 ** 3).toFixed(2)} GiB de VRAM reportados na leitura`,
+                    )
+                    .join(" · ")
+                : "Nenhum modelo ativo na leitura do diagnóstico; distribuição CPU/GPU não observada. Use Atualizar diagnóstico durante a avaliação."}
+            </p>
             <label>
               Execução contextual
               <select
@@ -1261,7 +1240,7 @@ export function Studio() {
           </details>
         )}
         <footer>
-          LEONIDA CLIP STUDIO <span>Local · versão 0.2</span>
+          LEONIDA CLIP STUDIO <span>Local · versão 0.3</span>
           <span>Importar. Analisar. Escolher. Editar. Exportar.</span>
         </footer>
       </main>
@@ -1300,11 +1279,15 @@ function ClipCard({
   busy: boolean;
 }) {
   const video = useRef<HTMLVideoElement>(null),
+    extraVideo = useRef<HTMLVideoElement>(null),
     [at, setAt] = useState(cut.start);
-  const edit =
+  const storedEdit =
     cut.edit ??
     ({
       version: 0,
+      source_audio: { volume: 1, muted: false },
+      music: null,
+      extra_video: null,
       layout: defaultLayout,
       captions: [],
       caption_style: {
@@ -1315,6 +1298,7 @@ function ClipCard({
         outline: 3,
         outline_color: "#10131A",
         background: false,
+        background_opacity: 1,
         x: 0.5,
         y: 0.82,
         width: 0.8,
@@ -1335,6 +1319,12 @@ function ClipCard({
         background: true,
       },
     } as Edit);
+  const edit: Edit = {
+    ...storedEdit,
+    source_audio: storedEdit.source_audio ?? { volume: 1, muted: false },
+    music: storedEdit.music ?? null,
+    extra_video: storedEdit.extra_video ?? null,
+  };
   return (
     <article className={`gallery-card ${selected ? "selected" : ""}`}>
       <div className="card-preview">
@@ -1346,7 +1336,20 @@ function ClipCard({
           edit={edit}
           at={at}
           video={playing ? video.current : null}
+          extraVideo={playing ? extraVideo.current : null}
+          cutStart={cut.start}
         />
+        {playing && (
+          <PreviewMixer
+            project={project}
+            edit={edit}
+            cutStart={cut.start}
+            at={at}
+            playing={playing}
+            source={video.current}
+            extraRef={extraVideo}
+          />
+        )}
         <label className="card-select">
           <input
             aria-label={`Selecionar corte ${cut.title}`}

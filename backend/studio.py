@@ -2,14 +2,162 @@ import copy
 import time
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
+from starlette.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
-from . import editing, exporting, youtube
+from . import editing, exporting, youtube, assets, media
 from .store import all_rows, get, identifier, make_job, project_dir, put
 
 router = APIRouter(prefix="/api")
+
+
+@router.get("/projects/{key}/fonts")
+def fonts(key: str):
+    return [
+        {k: v for k, v in f.items() if k != "path"}
+        for f in assets.font_catalog(get("projects", key))
+    ]
+
+
+@router.get("/projects/{key}/fonts/{font_id}")
+def font_download(key: str, font_id: str):
+    found = next(
+        (f for f in assets.font_catalog(get("projects", key)) if f["id"] == font_id),
+        None,
+    )
+    if not found:
+        raise HTTPException(404, "Fonte não está disponível neste computador/projeto.")
+    return FileResponse(
+        found["path"],
+        media_type="font/otf" if Path(found["path"]).suffix == ".otf" else "font/ttf",
+    )
+
+
+@router.get("/projects/{key}/media-assets/{asset_id}")
+def additional_file(key: str, asset_id: str):
+    p = get("projects", key)
+    a = next(
+        (
+            v
+            for v in p.get("assets", [])
+            if v["id"] == asset_id and v["kind"] in ("music", "video")
+        ),
+        None,
+    )
+    if not a:
+        raise HTTPException(404, "Arquivo adicional não encontrado.")
+    _, path = assets.asset(p, asset_id, a["kind"])
+    served = project_dir(key) / a.get("preview", a["file"])
+    if not served.is_file():
+        raise HTTPException(404, "Arquivo adicional removido. Importe novamente.")
+    return FileResponse(served)
+
+
+@router.post("/projects/{key}/media-assets")
+async def import_additional(key: str, request: Request, kind: str, filename: str):
+    idle(key)
+    get("projects", key)
+    suffix = Path(filename).suffix.lower()
+    allowed = {
+        "music": (".mp3", ".wav", ".m4a"),
+        "video": (".mp4", ".mkv", ".mov", ".webm"),
+        "font": (".ttf", ".otf"),
+    }
+    if kind not in allowed or suffix not in allowed[kind]:
+        raise HTTPException(400, "Tipo de arquivo adicional não suportado.")
+    aid = identifier()
+    folder = project_dir(key)
+    target = folder / f"asset-{aid}{suffix}"
+    temp = folder / f"asset-{aid}.partial{suffix}"
+    length = 0
+    try:
+        with temp.open("wb") as handle:
+            async for chunk in request.stream():
+                length += len(chunk)
+                if length > (30 * 1024**2 if kind == "font" else 2 * 1024**3):
+                    raise HTTPException(
+                        413,
+                        "Arquivo excede o limite de importação (fonte 30 MiB; mídia 2 GiB).",
+                    )
+                handle.write(chunk)
+        data = dict(
+            id=aid, kind=kind, name=Path(filename).name, file=target.name, bytes=length
+        )
+        if kind == "font":
+            data["display_family"] = await run_in_threadpool(assets.font_info, temp)
+            data["family"] = await run_in_threadpool(assets.import_font, temp, aid)
+        else:
+            data["meta"] = await run_in_threadpool(media.probe, temp, kind == "music")
+            if kind == "music" and not data["meta"]["audio"]:
+                raise ValueError("Arquivo sem áudio utilizável.")
+            # Decode before publishing; video proxy also guarantees a browser-compatible preview.
+            if kind == "video":
+                proxy = folder / f"asset-{aid}-preview.mp4"
+                await run_in_threadpool(
+                    media.ffmpeg,
+                    [
+                        "-i",
+                        temp,
+                        "-map",
+                        "0:v:0",
+                        "-map",
+                        "0:a:0?",
+                        "-vf",
+                        "scale=960:960:force_original_aspect_ratio=decrease:force_divisible_by=2",
+                        "-c:v",
+                        "libx264",
+                        "-preset",
+                        "veryfast",
+                        "-crf",
+                        "26",
+                        "-c:a",
+                        "aac",
+                        "-pix_fmt",
+                        "yuv420p",
+                        "-movflags",
+                        "+faststart",
+                        proxy,
+                    ],
+                )
+                data["preview"] = proxy.name
+            else:
+                await run_in_threadpool(
+                    media.ffmpeg,
+                    ["-xerror", "-i", temp, "-t", "2", "-vn", "-f", "null", "-"],
+                )
+        temp.replace(target)
+        current = get("projects", key)
+        current.setdefault("assets", []).append(data)
+        put("projects", current)
+        return data
+    finally:
+        if temp.exists():
+            temp.unlink()
+
+
+@router.post("/projects/{key}/exports/{job_id}/retry")
+def retry_export(key: str, job_id: str):
+    idle(key)
+    p = get("projects", key)
+    prior = next((e for e in p.get("exports", []) if e["job_id"] == job_id), None)
+    if not prior or not prior.get("errors"):
+        raise HTTPException(400, "Esta exportação não tem cortes com falha.")
+    config = dict(get("jobs", job_id)["config"])
+    config["ids"] = list(dict.fromkeys(e["cut_id"] for e in prior["errors"]))
+    return make_job(key, "export", config)
+
+
+@router.post("/projects/{key}/exports/{export_id}/validate")
+def validate_old_export(key: str, export_id: str):
+    idle(key)
+    p = get("projects", key)
+    if not export_id.isalnum() or not any(
+        e["job_id"] == export_id for e in p.get("exports", [])
+    ):
+        raise HTTPException(404, "Exportação antiga não encontrada.")
+    return make_job(key, "validate-export", dict(export_id=export_id))
 
 
 class Benchmark(BaseModel):
@@ -133,6 +281,7 @@ class Save(BaseModel):
 @router.put("/projects/{key}/clips/{cut_id}")
 def save(key: str, cut_id: str, data: Save):
     idle(key)
+    assets.validate(get("projects", key), data.edit.model_dump())
     try:
         editing.mutate(
             key,
@@ -189,13 +338,17 @@ def captions(key: str, cut_id: str):
 
 
 @router.post("/projects/{key}/clips/{cut_id}/render-preview")
-def preview(key: str, cut_id: str):
+def preview(key: str, cut_id: str, offset: float = 0):
     idle(key)
     p, c = find(key, cut_id)
     return make_job(
         key,
         "clip-preview",
-        dict(cut_id=cut_id, version=editing.document(p, c)["version"]),
+        dict(
+            cut_id=cut_id,
+            version=editing.document(p, c)["version"],
+            offset=max(0, min(offset, max(0, c["end"] - c["start"] - 0.1))),
+        ),
     )
 
 
@@ -270,6 +423,7 @@ def apply_template(key: str, data: BatchTemplate):
     template = next((t for t in templates() if t["id"] == data.template_id), None)
     if template is None:
         raise KeyError(data.template_id)
+    assets.font_file(p, template["caption_style"]["font"])
     chosen = [c for c in p.get("suggestions", []) if c["id"] in data.ids]
     if len(chosen) != len(set(data.ids)):
         raise ValueError("Seleção contém cortes inexistentes.")

@@ -1084,7 +1084,7 @@ pre {
 }
 .timeline-lanes {
   position: relative;
-  height: 92px;
+  height: 142px;
   background: repeating-linear-gradient(
     90deg,
     #17273b,
@@ -1095,6 +1095,31 @@ pre {
   border-radius: 4px;
   overflow: hidden;
   cursor: crosshair;
+}
+.music-lane,
+.extra-lane {
+  position: absolute;
+  height: 20px;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 9px;
+  padding: 3px 6px;
+  border: 1px solid #39d7e8;
+  color: #f4f0e8;
+  background: #172a46;
+}
+.music-lane {
+  top: 86px;
+}
+.extra-lane {
+  top: 111px;
+  border-color: #ff3fa4;
+}
+.editor-properties audio {
+  width: 100%;
+}
+.editor-tools {
+  overflow-y: auto;
 }
 .video-lane,
 .title-lane {

@@ -13,6 +13,8 @@ import {
   Type,
   Captions,
   PanelRightClose,
+  Volume2,
+  Film,
 } from "lucide-react";
 import {
   api,
@@ -29,6 +31,12 @@ import {
   uid,
 } from "./domain";
 import { Composition } from "./Composition";
+import {
+  MediaTools,
+  FontPicker,
+  PreviewMixer,
+  useProjectFont,
+} from "./MediaTools";
 
 type Doc = { cut: Cut; edit: Edit };
 const serialize = (d: Doc) =>
@@ -66,13 +74,19 @@ export function Editor({
     [region, setRegion] = useState<"webcam" | "gameplay">("webcam"),
     [guides, setGuides] = useState(true),
     [faithful, setFaithful] = useState(false),
+    [faithfulOffset, setFaithfulOffset] = useState(0),
     [templateName, setTemplateName] = useState("");
   const video = useRef<HTMLVideoElement>(null),
+    extraVideo = useRef<HTMLVideoElement>(null),
     draft = useRef<Doc | null>(null),
     saved = useRef(""),
     version = useRef(0),
     saving = useRef(false),
     alive = useRef(true);
+  const fontError = useProjectFont(
+    project,
+    doc?.edit.caption_style.font ?? "Arial",
+  );
   draft.current = doc;
   function accept(value: Doc) {
     saved.current = serialize(value);
@@ -203,6 +217,11 @@ export function Editor({
         )
       )
         return;
+      if (
+        ["Space", "ArrowLeft", "ArrowRight"].includes(e.code) &&
+        (e.target as HTMLElement).closest("button,video,audio,a")
+      )
+        return;
       if (e.code === "Space") {
         e.preventDefault();
         toggle();
@@ -318,6 +337,20 @@ export function Editor({
           <button onClick={() => setError("")}>Fechar</button>
         </div>
       )}
+      {fontError && (
+        <p className="warning" role="alert">
+          {fontError}
+        </p>
+      )}
+      <PreviewMixer
+        project={project}
+        edit={e}
+        cutStart={cut.start}
+        at={at}
+        playing={playing}
+        source={video.current}
+        extraRef={extraVideo}
+      />
       <div
         className={`editor-workspace ${panel ? "" : "collapsed-properties"}`}
       >
@@ -327,6 +360,8 @@ export function Editor({
             ["Enquadramento", Scan],
             ["Legendas", Captions],
             ["Título", Type],
+            ["Áudio", Volume2],
+            ["Vídeo adicional", Film],
           ].map(([name, Icon]) => {
             const I = Icon as typeof Type;
             return (
@@ -368,6 +403,8 @@ export function Editor({
               edit={e}
               at={at}
               video={video.current}
+              extraVideo={extraVideo.current}
+              cutStart={cut.start}
               guides={guides}
               onSelect={(name) => {
                 setTool(name);
@@ -401,8 +438,11 @@ export function Editor({
               void save().then(async (ok) => {
                 if (ok) {
                   try {
+                    setFaithfulOffset(
+                      clamp(at - cut.start, 0, Math.max(0, interval - 0.1)),
+                    );
                     await api(
-                      `/projects/${project.id}/clips/${cutId}/render-preview`,
+                      `/projects/${project.id}/clips/${cutId}/render-preview?offset=${clamp(at - cut.start, 0, Math.max(0, interval - 0.1))}`,
                       {},
                     );
                     video.current?.pause();
@@ -417,19 +457,28 @@ export function Editor({
           >
             Gerar prévia fiel de 5 segundos
           </button>
+          <small>
+            A prévia começa no cursor atual ·{" "}
+            {stamp(Math.max(0, at - cut.start))} do clipe. Posicione-o sobre a
+            música ou camada adicional.
+          </small>
           {faithful && (
             <div className="faithful-preview">
               {project.suggestions.find((c) => c.id === cutId)
-                ?.render_preview_version !== e.version && (
+                ?.render_preview_version !== e.version ||
+              serialize(doc) !== saved.current ||
+              project.suggestions.find((c) => c.id === cutId)
+                ?.render_preview_offset !== faithfulOffset ? (
                 <p className="warning">
                   O render disponível pertence a outra versão. Gere novamente
                   após salvar para conferir as últimas alterações.
                 </p>
-              )}
+              ) : null}
               {project.suggestions.find((c) => c.id === cutId)
                 ?.render_preview ? (
                 <video
                   controls
+                  onPlay={() => video.current?.pause()}
                   src={`/api/projects/${project.id}/assets/${project.suggestions.find((c) => c.id === cutId)!.render_preview}`}
                 />
               ) : (
@@ -472,6 +521,28 @@ export function Editor({
                 ×
               </button>
             </div>
+            {tool === "Áudio" && (
+              <MediaTools
+                project={project}
+                edit={e}
+                change={edit}
+                refresh={onRefresh}
+                kind="audio"
+                duration={interval}
+                onAudition={() => video.current?.pause()}
+              />
+            )}
+            {tool === "Vídeo adicional" && (
+              <MediaTools
+                project={project}
+                edit={e}
+                change={edit}
+                refresh={onRefresh}
+                kind="video"
+                duration={interval}
+                onAudition={() => video.current?.pause()}
+              />
+            )}
             {tool === "Layout" && (
               <>
                 <p className="muted">
@@ -792,16 +863,44 @@ export function Editor({
                 </div>
                 <details>
                   <summary>Estilo e margens</summary>
+                  <label>Fonte</label>
+                  <FontPicker
+                    project={project}
+                    value={style.font}
+                    onChange={(font) => captionProps({ font })}
+                    refresh={onRefresh}
+                  />
+                  <button
+                    onClick={() =>
+                      captionProps({ background: true, background_opacity: 1 })
+                    }
+                  >
+                    Fundo sólido
+                  </button>
+                  <button
+                    onClick={() =>
+                      captionProps({
+                        background: true,
+                        background_opacity: 0.5,
+                      })
+                    }
+                  >
+                    Fundo semitransparente
+                  </button>
                   <label>
-                    Fonte
-                    <select
-                      value={style.font}
-                      onChange={(ev) => captionProps({ font: ev.target.value })}
-                    >
-                      {["Arial", "Verdana", "Trebuchet MS"].map((f) => (
-                        <option key={f}>{f}</option>
-                      ))}
-                    </select>
+                    Opacidade do fundo
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step=".05"
+                      value={style.background_opacity}
+                      onChange={(ev) =>
+                        captionProps({
+                          background_opacity: Number(ev.target.value),
+                        })
+                      }
+                    />
                   </label>
                   {(
                     [
@@ -1189,6 +1288,28 @@ export function Editor({
             </div>
           )}
           <div className="playhead" style={{ left: pos(at) }} />
+          {e.music && (
+            <div
+              className="music-lane"
+              style={{
+                left: pos(cut.start + e.music.clip_start),
+                width: `${(Math.min(interval - e.music.clip_start, e.music.duration) / windowLength) * 100}%`,
+              }}
+            >
+              MÚSICA · {stamp(e.music.clip_start)} · {e.music.volume * 100}%
+            </div>
+          )}
+          {e.extra_video && (
+            <div
+              className="extra-lane"
+              style={{
+                left: pos(cut.start + e.extra_video.clip_start),
+                width: `${(Math.min(interval - e.extra_video.clip_start, e.extra_video.duration) / windowLength) * 100}%`,
+              }}
+            >
+              VÍDEO ADICIONAL · {stamp(e.extra_video.clip_start)}
+            </div>
+          )}
         </div>
         <label className="timeline-slider">
           Cursor no original

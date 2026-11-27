@@ -391,12 +391,34 @@ def project_file(key: str, name: str):
 
 
 @app.get("/api/projects/{key}/exports/{job_id}/{name}")
-def export_file(key: str, job_id: str, name: str):
+def export_file(key: str, job_id: str, name: str, download: bool = True):
     p = get("projects", key)
     result = next((e for e in p.get("exports", []) if e["job_id"] == job_id), None)
-    if not result or name not in result["files"] or Path(name).name != name:
+    if (
+        not result
+        or name not in result["files"]
+        or Path(name).name != name
+        or not job_id.isalnum()
+        or ".partial" in name
+    ):
         raise HTTPException(404)
-    return FileResponse(project_dir(key) / "exports" / job_id / name, filename=name)
+    folder = (project_dir(key) / "exports" / job_id).resolve()
+    path = (folder / name).resolve()
+    if path.parent != folder or not path.is_file():
+        raise HTTPException(
+            404,
+            "Arquivo exportado removido ou indisponível. Exporte novamente o corte.",
+        )
+    if path.suffix == ".mp4" and name not in [
+        c.get("mp4") for c in result.get("cuts", []) if c.get("status") == "success"
+    ]:
+        raise HTTPException(404, "Vídeo ainda não validado como resultado final.")
+    return FileResponse(
+        path,
+        filename=name,
+        content_disposition_type="attachment" if download else "inline",
+        media_type="video/mp4" if path.suffix == ".mp4" else None,
+    )
 
 
 @app.get("/api/jobs")
@@ -419,7 +441,15 @@ def resume(key: str):
     if j["status"] not in ("error", "cancelled", "interrupted"):
         raise ValueError("Esta tarefa não precisa ser retomada")
     idle(j["project_id"])
-    return make_job(j["project_id"], j["kind"], j["config"])
+    config = dict(j["config"])
+    if j["kind"] == "export":
+        p = get("projects", j["project_id"])
+        prior = next((e for e in p.get("exports", []) if e["job_id"] == key), {})
+        done = {c["id"] for c in prior.get("cuts", [])}
+        config["ids"] = [cid for cid in config["ids"] if cid not in done]
+        if not config["ids"]:
+            raise ValueError("Todos os vídeos desta tentativa já foram validados.")
+    return make_job(j["project_id"], j["kind"], config)
 
 
 from .studio import router as studio_router

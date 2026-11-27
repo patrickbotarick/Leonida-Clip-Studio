@@ -1,6 +1,8 @@
 import csv
 import json
 import math
+import traceback
+from pathlib import Path
 
 from . import media, editing, rendering
 from .store import project_dir, put, get, progress
@@ -58,7 +60,16 @@ def export(project, config, job_id):
     media.validate_track(project["meta"], track, optional=True)
     folder = project_dir(project["id"]) / "exports" / job_id
     folder.mkdir(parents=True, exist_ok=True)
-    result = dict(job_id=job_id, files=[], cuts=[], errors=[], complete=False)
+    result = dict(
+        job_id=job_id,
+        files=[],
+        cuts=[],
+        errors=[],
+        complete=False,
+        outcome="running",
+        requested=len(chosen),
+        config=config,
+    )
 
     def publish():
         result["files"] = [
@@ -73,6 +84,8 @@ def export(project, config, job_id):
                     project_id=project["id"],
                     output_track=track,
                     mode=config["mode"],
+                    outcome=result["outcome"],
+                    processing_finished=result["complete"],
                     cuts=result["cuts"],
                     errors=result["errors"],
                 ),
@@ -89,11 +102,13 @@ def export(project, config, job_id):
         ] + [result]
         put("projects", saved)
 
+    publish()
     try:
         for number, cut in enumerate(chosen, 1):
             progress(job_id, f"Exportando clipe {number}/{len(chosen)}")
             stem = f"corte-{number:02}"
             try:
+                progress(job_id, "Preparando composição")
                 start, end = cut["start"], cut["end"]
                 if (
                     not all(math.isfinite(v) for v in (start, end))
@@ -102,15 +117,18 @@ def export(project, config, job_id):
                     raise ValueError("Limites revisados inválidos.")
                 edit = editing.document(project, cut)
                 sub = folder / (stem + ".srt")
-                captions = edit['captions'] if config.get('use_edit',True) else project.get('segments',[])
+                captions = (
+                    edit["captions"]
+                    if config.get("use_edit", True)
+                    else project.get("segments", [])
+                )
                 sub.write_text(srt(captions, start, end), encoding="utf-8")
                 temp = folder / (stem + ".partial.mp4")
-                if (
-                    config.get("use_edit", True)
-                    and config["mode"] != "horizontal"
-                ):
-                    if not cut.get('edit') and config['mode']=='vertical-crop':
-                        edit['layout'].update(kind='fill',pan_x=config.get('crop_x',.5))
+                if config.get("use_edit", True):
+                    if not cut.get("edit") and config["mode"] == "vertical-crop":
+                        edit["layout"].update(
+                            kind="fill", pan_x=config.get("crop_x", 0.5)
+                        )
                     output_project = {
                         **project,
                         "audio_settings": {
@@ -125,6 +143,7 @@ def export(project, config, job_id):
                         temp,
                         job_id,
                         burn=config.get("burn_subtitles", True),
+                        horizontal=config["mode"] == "horizontal",
                     )
                 else:
                     vf = video_filter(config["mode"], config.get("crop_x", 0.5))
@@ -170,9 +189,28 @@ def export(project, config, job_id):
                         f"Exportando clipe {number}/{len(chosen)}",
                     )
                     meta = media.probe(temp)
+                extra = edit.get("extra_video")
+                expects_audio = (
+                    track is not None
+                    or bool(edit.get("music"))
+                    or bool(
+                        extra
+                        and extra["audio_enabled"]
+                        and next(
+                            (
+                                a
+                                for a in project.get("assets", [])
+                                if a["id"] == extra["asset_id"]
+                            ),
+                            {},
+                        )
+                        .get("meta", {})
+                        .get("audio")
+                    )
+                )
                 if abs(meta["duration"] - (end - start)) > 0.2 or len(
                     meta["audio"]
-                ) != (0 if track is None else 1):
+                ) != int(expects_audio):
                     raise ValueError(
                         "Render não passou na validação de duração/faixa única."
                     )
@@ -183,7 +221,19 @@ def export(project, config, job_id):
                     raise ValueError(
                         "Render não passou na validação de resolução vertical."
                     )
-                temp.replace(folder / (stem + ".mp4"))
+                expected_size = (
+                    (1080, 1920)
+                    if config["mode"] != "horizontal"
+                    else (
+                        project["meta"]["width"] // 2 * 2,
+                        project["meta"]["height"] // 2 * 2,
+                    )
+                )
+                meta = media.validate_render(
+                    temp, end - start, expected_size, expects_audio, job_id
+                )
+                final = folder / (stem + ".mp4")
+                temp.replace(final)
                 ass = temp.with_suffix(".ass")
                 if ass.exists():
                     ass.replace(folder / (stem + ".ass"))
@@ -195,11 +245,22 @@ def export(project, config, job_id):
                         srt=stem + ".srt",
                         edit=edit,
                         status="success",
+                        bytes=final.stat().st_size,
+                        width=meta["width"],
+                        height=meta["height"],
+                        path=str(final),
                     )
                 )
             except InterruptedError:
                 raise
             except Exception as exc:
+                from .store import DATA
+
+                (DATA / "logs").mkdir(exist_ok=True)
+                with (DATA / "logs" / f"{job_id}.log").open(
+                    "a", encoding="utf-8"
+                ) as log:
+                    log.write(f"Cut {cut['id']}\n" + traceback.format_exc() + "\n")
                 result["errors"].append(
                     dict(cut_id=cut["id"], title=cut["title"], error=str(exc)[:1500])
                 )
@@ -240,6 +301,85 @@ def export(project, config, job_id):
                     ]
                 )
         result["complete"] = True
+        result["outcome"] = (
+            "success"
+            if not result["errors"]
+            else "partial"
+            if result["cuts"]
+            else "failed"
+        )
+    except InterruptedError:
+        result["outcome"] = "cancelled"
+        raise
     finally:
         publish()
+    return result
+
+
+def validate_legacy(project, export_id, job_id):
+    """Attach verified delivery metadata to old exports without changing their files."""
+    result = next(e for e in project.get("exports", []) if e["job_id"] == export_id)
+    folder = (project_dir(project["id"]) / "exports" / export_id).resolve()
+    manifest = json.loads((folder / "projeto.json").read_text(encoding="utf-8"))
+    completed = []
+    errors = []
+    for c in manifest.get("cuts", []):
+        try:
+            name = c["mp4"]
+            path = (folder / name).resolve()
+            if (
+                path.parent != folder
+                or Path(name).name != name
+                or ".partial" in name
+                or name not in result["files"]
+            ):
+                raise ValueError("Referência de MP4 histórico inválida.")
+            size = (
+                (1080, 1920)
+                if manifest["mode"] != "horizontal"
+                else (
+                    project["meta"]["width"] // 2 * 2,
+                    project["meta"]["height"] // 2 * 2,
+                )
+            )
+            duration = c["end"] - c["start"]
+            meta = media.validate_render(
+                path, duration, size, manifest.get("output_track") is not None, job_id
+            )
+            completed.append(
+                {
+                    **c,
+                    "status": "success",
+                    "mp4": name,
+                    "srt": Path(name).with_suffix(".srt").name,
+                    "duration": duration,
+                    "bytes": path.stat().st_size,
+                    "path": str(path),
+                    "width": meta["width"],
+                    "height": meta["height"],
+                }
+            )
+        except InterruptedError:
+            raise
+        except Exception as exc:
+            errors.append(
+                dict(
+                    cut_id=c["id"], title=c.get("title", "Corte antigo"), error=str(exc)
+                )
+            )
+    if not completed and not errors:
+        raise ValueError(
+            "Manifesto antigo sem intervalos de vídeo verificáveis. Exporte novamente os cortes."
+        )
+    result.update(
+        cuts=completed,
+        errors=errors,
+        complete=True,
+        outcome="success" if not errors else "partial" if completed else "failed",
+    )
+    saved = get("projects", project["id"])
+    saved["exports"] = [
+        result if e["job_id"] == export_id else e for e in saved.get("exports", [])
+    ]
+    put("projects", saved)
     return result

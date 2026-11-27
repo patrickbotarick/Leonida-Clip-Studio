@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import { CaptionStyle, clamp, Edit, frames, Layout, Project } from "./domain";
+import { useProjectFont } from "./MediaTools";
 
 function projected(
   source: CanvasImageSource,
@@ -80,7 +81,7 @@ function textLayer(
     }
     lines.push(line);
   }
-  ctx.font = `bold ${style.size}px ${style.font}`;
+  ctx.font = `${style.size}px "${style.font}"`;
   ctx.textBaseline = "middle";
   ctx.lineJoin = "round";
   ctx.lineWidth = style.outline * 2;
@@ -103,7 +104,7 @@ function textLayer(
     const at = y + (i - (shown.length - 1) / 2) * lh,
       w = ctx.measureText(line).width;
     if (style.background) {
-      ctx.fillStyle = "#10131acc";
+      ctx.fillStyle = `rgba(16,19,26,${style.background_opacity ?? 1})`;
       ctx.fillRect(x - w / 2 - 12, at - lh / 2, w + 24, lh);
     }
     ctx.textAlign = "center";
@@ -133,6 +134,8 @@ export function Composition({
   onSelect,
   guides = false,
   canvasRef,
+  extraVideo,
+  cutStart = 0,
 }: {
   project: Project;
   edit: Edit;
@@ -141,7 +144,10 @@ export function Composition({
   onSelect?: (name: string) => void;
   guides?: boolean;
   canvasRef?: React.RefObject<HTMLCanvasElement | null>;
+  extraVideo?: HTMLVideoElement | null;
+  cutStart?: number;
 }) {
+  useProjectFont(project, edit.caption_style.font);
   const local = useRef<HTMLCanvasElement>(null);
   const canvas = canvasRef ?? local;
   useEffect(() => {
@@ -178,6 +184,35 @@ export function Composition({
           ctx.fillRect(0, 0, 1080, 1920);
         }
         const now = video?.currentTime ?? at;
+        const layer = edit.extra_video;
+        if (
+          layer &&
+          extraVideo &&
+          extraVideo.readyState >= 2 &&
+          now - cutStart >= layer.clip_start &&
+          now - cutStart < layer.clip_start + layer.duration &&
+          now - cutStart - layer.clip_start <
+            extraVideo.duration - layer.source_start
+        ) {
+          const x = layer.x * 1080,
+            y = layer.y * 1920,
+            w = layer.w * 1080,
+            h = layer.h * 1920;
+          const factor =
+            layer.fit === "cover"
+              ? Math.max(w / extraVideo.videoWidth, h / extraVideo.videoHeight)
+              : Math.min(w / extraVideo.videoWidth, h / extraVideo.videoHeight);
+          const dw = extraVideo.videoWidth * factor,
+            dh = extraVideo.videoHeight * factor;
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(x, y, w, h);
+          ctx.clip();
+          ctx.fillStyle = "#000";
+          ctx.fillRect(x, y, w, h);
+          ctx.drawImage(extraVideo, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+          ctx.restore();
+        }
         const block = edit.captions.find((b) => b.start <= now && now < b.end);
         if (block) {
           const word =
@@ -212,16 +247,27 @@ export function Composition({
       if (video && !video.paused) frame = requestAnimationFrame(paint);
     }
     poster.onload = paint;
+    document.fonts.addEventListener("loadingdone", paint);
     for (const name of ["play", "timeupdate", "seeked", "loadeddata"])
       video?.addEventListener(name, paint);
     paint();
     return () => {
       gone = true;
+      document.fonts.removeEventListener("loadingdone", paint);
       cancelAnimationFrame(frame);
       for (const name of ["play", "timeupdate", "seeked", "loadeddata"])
         video?.removeEventListener(name, paint);
     };
-  }, [project.id, project.thumbnail, edit, video, at, guides]);
+  }, [
+    project.id,
+    project.thumbnail,
+    edit,
+    video,
+    at,
+    guides,
+    extraVideo,
+    cutStart,
+  ]);
   return (
     <canvas
       ref={canvas}

@@ -32,6 +32,7 @@ export type CaptionStyle = {
   outline: number;
   outline_color: string;
   background: boolean;
+  background_opacity: number;
   x: number;
   y: number;
   width: number;
@@ -57,6 +58,33 @@ export type Edit = {
   captions: Block[];
   caption_style: CaptionStyle;
   title_layer: TitleLayer;
+  source_audio: { volume: number; muted: boolean };
+  music:
+    (TimedMedia & { fade_in: number; fade_out: number; loop: boolean }) | null;
+  extra_video:
+    | (TimedMedia & {
+        x: number;
+        y: number;
+        w: number;
+        h: number;
+        fit: "contain" | "cover";
+        audio_enabled: boolean;
+      })
+    | null;
+};
+export type TimedMedia = {
+  asset_id: string;
+  source_start: number;
+  clip_start: number;
+  duration: number;
+  volume: number;
+};
+export type MediaAsset = {
+  id: string;
+  kind: "music" | "video" | "font";
+  name: string;
+  family?: string;
+  meta: { duration: number; audio: unknown[]; width: number; height: number };
 };
 export type Cut = {
   thumbnail?: string;
@@ -76,6 +104,7 @@ export type Cut = {
   feedback?: { value: string; note: string };
   render_preview?: string;
   render_preview_version?: number;
+  render_preview_offset?: number;
 };
 export type Project = {
   id: string;
@@ -86,7 +115,7 @@ export type Project = {
     duration: number;
     width: number;
     height: number;
-    fps: number;
+    fps: number | null;
     audio: {
       index: number;
       channels: number;
@@ -136,7 +165,21 @@ export type Project = {
     files: string[];
     errors?: { cut_id: string; title: string; error: string }[];
     complete?: boolean;
+    outcome?: string;
+    cuts?: {
+      status?: string;
+      id: string;
+      title: string;
+      mp4: string;
+      srt: string;
+      bytes: number;
+      duration: number;
+      width: number;
+      height: number;
+      path: string;
+    }[];
   }[];
+  assets?: MediaAsset[];
   analysis_note?: string;
 };
 export type Job = {
