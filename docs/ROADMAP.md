@@ -12,7 +12,11 @@
 - [x] MP4 horizontal/vertical, SRT, JSON e CSV com áudio escolhido.
 - [x] Testes de edição, integração sintética, build e inspeção visual.
 - [x] Revisão final e configuração reproduzível pelo script Windows entregue.
-- [ ] Publicação sem force push e confirmação de HEAD/origin/main.
+- [x] Publicação sem force push e confirmação de HEAD/origin/main.
+
+Implementação publicada em `c1cf45649f6114458c501bc08a75b429dab916c0`.
+O desenvolvimento editorial continua nas pendências abaixo; a validação técnica
+não substitui o teste com vídeo real.
 
 ## Pendências editoriais
 
