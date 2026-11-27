@@ -7,13 +7,16 @@
 - [x] C. Editor vertical e templates: regiões normalizadas, composição compartilhada, histórico e autosave.
 - [x] D. Legendas por corte: blocos, estilo, destaque válido por palavra, SRT/ASS e render de conferência.
 - [x] E. Diagnóstico e aceleração: inferência real, dispositivo solicitado/usado e fallback explícito.
-- [ ] F. Validação integrada, compatibilidade com projetos antigos, documentação e publicação.
+- [x] F. Validação integrada, compatibilidade com projetos antigos, documentação e publicação.
 
 Dados existentes foram mantidos. Reconhecimento visual especializado continua fora desta etapa.
 
 Evidências: consulta/download/cache YouTube reais; tiny/float32 em CPU e CUDA
 no mesmo trecho (1,250 s / 1,110 s); llama3.2 automático com resposta validada;
 renderizações reais e inspeção da interface. Medições são técnicas, não qualidade editorial.
+
+Versão integrada publicada em `eb88c4b3f4d48aceef9c840e8aa39f59f543102c`.
+Push normal e SHA remoto confirmados; dados, mídias, modelos e caches permanecem locais.
 
 ## Histórico — etapas e aceite 0.1
 
