@@ -11,7 +11,10 @@
 - [x] Fontes locais/TTF/OTF verificadas, busca/amostra, aviso de ausência e fundos de legenda.
 - [x] Migração por padrões, autosave/histórico/manifesto e render fiel a partir do cursor.
 - [x] YouTube real: consulta/download/união/cache e exportação do material importado.
-- [ ] Concluir revisão final da interface, documentação e publicação 0.3.
+- [x] Concluir revisão final da interface, documentação e publicação 0.3.
+
+Implementação 0.3 publicada em `b769f4ffeb07cd6928e179c4ad33c319f169bf9c`.
+Push normal e SHA remoto confirmados; mídias, fontes e dados locais ficaram fora do Git.
 
 Os registros 0.2 abaixo são históricos. Avaliação editorial continua pendente.
 
