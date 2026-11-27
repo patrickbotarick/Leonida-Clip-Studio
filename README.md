@@ -105,6 +105,9 @@ fontTools 4.69.1 está fixado nos arquivos de dependências.
 
 ## Instalar e abrir
 
+Para clonar ou baixar em outro computador, siga [INSTALACAO.md](INSTALACAO.md).
+O guia lista os pré-requisitos, dependências fixadas, configuração e recursos opcionais.
+
 Windows 10/11 x64, Node.js 22.12+ ou 24, Python 3.12 ou uv e Git.
 
 1. Execute **Configurar Leonida Clip Studio.bat**, inclusive para atualizar.
