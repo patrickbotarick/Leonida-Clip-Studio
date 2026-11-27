@@ -27,6 +27,8 @@ node_modules/
 
 # Caches, test reports, logs and temporary files
 .cache/
+.tools/
+.runtime/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
