@@ -4,15 +4,42 @@ import json
 import hashlib
 import sys
 
-from . import analysis, exporting, media, transcription
-from .store import DATA, atomic_json, get, progress, project_dir, put
+from . import analysis, editing, exporting, media, transcription, youtube, rendering
+from .store import DATA, atomic_json, get, make_job, progress, project_dir, put
 
 
 def execute(job_id):
     job = get("jobs", job_id)
     project = get("projects", job["project_id"])
     config, kind = job["config"], job["kind"]
-    if kind == "inspect":
+    if kind == "youtube-info":
+        project["youtube_info"] = youtube.info(config["url"], config["quality"], job_id)
+        project.update(
+            name=project["youtube_info"]["title"], status="awaiting_download"
+        )
+    elif kind == "youtube-download":
+        project["source"] = str(youtube.download(project, config, job_id))
+        project["source_kind"] = "youtube"
+        project["meta"] = media.probe(project["source"])
+        project["status"] = "ready"
+        track = (
+            project["meta"]["audio"][0]["index"] if project["meta"]["audio"] else None
+        )
+        project.update(
+            preview_track=track,
+            audio_settings=dict(speech_track=track, output_track=track, aux_tracks=[]),
+        )
+        project["preview"] = media.preview(project, track, job_id)
+        continuation = config.get("continuation")
+        if continuation and track is not None:
+            t = continuation["transcribe"]
+            duration = project["meta"]["duration"]
+            t.update(speech_track=track, scope_start=0, scope_end=duration)
+            a = continuation["analyze"]
+            a.update(scope_start=0, scope_end=duration, aux_tracks=[track])
+            t["next_analyze"] = a
+            make_job(project["id"], "transcribe", t)
+    elif kind == "inspect":
         progress(job_id, "Inspecionando")
         project["meta"] = media.probe(project["source"])
         project["status"] = "ready"
@@ -45,7 +72,9 @@ def execute(job_id):
             project, config, job_id
         )
         project["transcription_config"] = config
-        project["suggestions"] = []
+        # Existing clip-specific edits/captions are independent of this transcript.
+        if config.get("next_analyze"):
+            make_job(project["id"], "analyze", config["next_analyze"])
     elif kind == "analyze":
         progress(job_id, "Gerando candidatos")
         cache_key = hashlib.sha256(
@@ -58,7 +87,7 @@ def execute(job_id):
         if cache_path.exists():
             cached = json.loads(cache_path.read_text(encoding="utf-8"))
             project.update(
-                suggestions=cached["suggestions"],
+                suggestions=editing.merge_suggestions(project, cached["suggestions"]),
                 analysis_note=cached["note"] + " Resultado reutilizado do cache.",
                 analysis_config=config,
             )
@@ -114,7 +143,7 @@ def execute(job_id):
             project["analysis_note"] += (
                 " Conteúdo insuficiente para cortes válidos com estes parâmetros; nenhum intervalo foi preenchido artificialmente."
             )
-        project["suggestions"] = suggestions
+        project["suggestions"] = editing.merge_suggestions(project, suggestions)
         project["analysis_config"] = config
         # Do not cache a temporary Ollama failure as a successful contextual run.
         if not config.get("ollama_model") or "concluída" in project["analysis_note"]:
@@ -124,8 +153,74 @@ def execute(job_id):
     elif kind == "export":
         result = exporting.export(project, config, job_id)
         project.setdefault("exports", []).append(result)
+    elif kind == "clip-preview":
+        cut = next(c for c in project["suggestions"] if c["id"] == config["cut_id"])
+        edit = editing.document(project, cut)
+        name = f"clip-preview-{cut['id']}-{edit['version']}.mp4"
+        path = project_dir(project["id"]) / name
+        temp = path.with_suffix(".partial.mp4")
+        rendering.render(project, cut, edit, temp, job_id, short=True, burn=True)
+        temp.replace(path)
+        cut.update(render_preview=name, render_preview_version=edit["version"])
+    elif kind == "clip-thumbnails":
+        for c in project["suggestions"]:
+            if c["id"] not in config["ids"]:
+                continue
+            name = f"thumb-{c['id']}-{round(c['start'] * 1000)}.jpg"
+            target = project_dir(project["id"]) / name
+            progress(job_id, "Preparando miniaturas sob demanda")
+            if not target.exists():
+                media.ffmpeg(
+                    [
+                        "-ss",
+                        c["start"],
+                        "-i",
+                        project["source"],
+                        "-frames:v",
+                        "1",
+                        "-vf",
+                        "scale=480:-2",
+                        target,
+                    ],
+                    job_id,
+                )
+            c["thumbnail"] = name
+    elif kind == "poster":
+        pass
+    elif kind == "benchmark":
+        reports = []
+        for device in ("cpu", "cuda"):
+            transcription.transcribe(
+                project,
+                {**config, "device": device, "benchmark": True, "precision": "float32"},
+                job_id,
+            )
+            reports.append(dict(project["transcription_runtime"]))
+        project["benchmark"] = reports
     else:
         raise ValueError("Tarefa desconhecida")
+    if (
+        kind in ("inspect", "youtube-download", "poster")
+        and project.get("meta")
+        and project.get("source")
+        and not project.get("thumbnail")
+    ):
+        poster = project_dir(project["id"]) / "poster.jpg"
+        media.ffmpeg(
+            [
+                "-ss",
+                min(2, project["meta"]["duration"] / 2),
+                "-i",
+                project["source"],
+                "-frames:v",
+                "1",
+                "-vf",
+                "scale=480:-2",
+                poster,
+            ],
+            job_id,
+        )
+        project["thumbnail"] = poster.name
     progress(job_id, "Salvando resultados")
     put("projects", project)
     job = get("jobs", job_id)

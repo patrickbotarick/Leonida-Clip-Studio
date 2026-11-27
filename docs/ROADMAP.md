@@ -1,6 +1,21 @@
 # Roadmap — Leonida Clip Studio
 
-## Etapas e aceite
+## Evolução 0.2 — geração, revisão e montagem vertical
+
+- [x] A. Importação YouTube: consulta, confirmação, qualidade, cache íntegro, tarefas e cancelamento.
+- [x] B. Galeria de cortes: prévias leves, filtros, ordenação, seleção, feedback e lotes.
+- [x] C. Editor vertical e templates: regiões normalizadas, composição compartilhada, histórico e autosave.
+- [x] D. Legendas por corte: blocos, estilo, destaque válido por palavra, SRT/ASS e render de conferência.
+- [x] E. Diagnóstico e aceleração: inferência real, dispositivo solicitado/usado e fallback explícito.
+- [ ] F. Validação integrada, compatibilidade com projetos antigos, documentação e publicação.
+
+Dados existentes foram mantidos. Reconhecimento visual especializado continua fora desta etapa.
+
+Evidências: consulta/download/cache YouTube reais; tiny/float32 em CPU e CUDA
+no mesmo trecho (1,250 s / 1,110 s); llama3.2 automático com resposta validada;
+renderizações reais e inspeção da interface. Medições são técnicas, não qualidade editorial.
+
+## Histórico — etapas e aceite 0.1
 
 - [x] Inspecionar pasta, Git, remoto e hardware sem repetir a limpeza.
 - [x] Ambiente isolado, versões fixadas e diagnóstico reproduzível.
@@ -20,16 +35,17 @@ não substitui o teste com vídeo real.
 
 ## Pendências editoriais
 
-Vídeo real do usuário não fornecido. A mídia sintética verifica engenharia,
-não qualidade editorial. Composição manual de webcam e sinais visuais ficam
-para versões futuras. Nenhuma detecção de jogadas é prometida.
+Um projeto local de gameplay do usuário foi preservado. A avaliação editorial
+sistemática ainda está pendente; a mídia sintética verifica engenharia.
+Composição manual de webcam está implementada na versão 0.2. Detectores visuais
+especializados ficam para versões futuras. Nenhuma detecção de jogadas é prometida.
 
 ## Próximos critérios de aceite editorial
 
 - [ ] Executar `TESTE_INICIAL.md` com um vídeo representativo do usuário.
 - [ ] Medir transcrição, análise e tempo de revisão sem inventar resultados.
 - [ ] Registrar aproveitamento, rejeições e bons momentos não detectados.
-- [ ] Avaliar modelo Whisper maior e CUDA somente se necessário.
+- [ ] Avaliar modelos Whisper maiores; CUDA com tiny já teve inferência validada.
 - [ ] Medir armazenamento e processamento com gravação de várias horas.
 
 Os testes técnicos concluídos, hardware identificado e limitações estão em

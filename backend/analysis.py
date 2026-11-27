@@ -39,7 +39,7 @@ def overlap(a, b):
     return common / max(0.001, min(a["end"] - a["start"], b["end"] - b["start"]))
 
 
-def deduplicate(items, maximum):
+def deduplicate(items, maximum, overlap_limit=0.5):
     selected = []
     for item in sorted(items, key=lambda i: i["score"], reverse=True):
 
@@ -53,7 +53,8 @@ def deduplicate(items, maximum):
             )
 
         if all(
-            overlap(item, other) < 0.5 and not repeated(other) for other in selected
+            overlap(item, other) < overlap_limit and not repeated(other)
+            for other in selected
         ):
             selected.append(item)
         if len(selected) >= maximum:
@@ -99,6 +100,11 @@ def candidates(segments, levels, config):
     output = []
     for anchor, evidence in anchors:
         start = max(low, anchor - (8 if evidence != "fala" else 1))
+        starts = [
+            s["start"] for s in segments if max(low, start - 4) <= s["start"] <= start
+        ]
+        if starts:
+            start = max(low, max(starts) - 0.15)
         end = min(high, start + target)
         endings = [
             s["end"] + 0.2
@@ -142,7 +148,10 @@ def candidates(segments, levels, config):
                 status="pending",
             )
         )
-    return deduplicate(output, min(40, max(config["count"] * 3, 12)))
+    # Keep more alternatives until semantic review; final review queue uses stricter dedup.
+    return deduplicate(
+        output, min(80, max(config["count"] * 5, 16)), overlap_limit=0.85
+    )
 
 
 SCHEMA = {
@@ -319,7 +328,11 @@ def contextualize(pool, segments, config, job_id=None, audit=None):
                         "temperature": 0,
                         "num_ctx": 8192,
                         "num_predict": 2000,
-                        "num_gpu": 0,
+                        **(
+                            {"num_gpu": 0}
+                            if config.get("ollama_device") == "cpu"
+                            else {}
+                        ),
                     },
                 },
             )

@@ -1,5 +1,41 @@
 # Primeiro teste com seu vídeo
 
+## Fluxo 0.2: link, galeria e montagem vertical
+
+1. Abra pelo .bat. Em Novo vídeo, cole um link individual e consulte título,
+   canal/duração/qualidade/tamanho. Confirme o download. Para faixas separadas,
+   use o arquivo original: o YouTube oferece somente o áudio publicado.
+2. Abra Preparar e analisar. Ouça a faixa, configure primeiro 3–5 minutos,
+   transcreva e gere sugestões. Não use o vídeo público curto de engenharia
+   como prova de seleção editorial de gameplay.
+3. Na galeria, ordene, filtre, selecione e marque Aproveitável / Precisa de ajuste /
+   Sem interesse. Registre observação. Confira que somente uma prévia toca por vez.
+4. Abra Editar. Confira tempos original/relativo. Ajuste alças/campos e reproduza
+   somente o corte. Teste atalhos fora dos campos de texto e o estado do autosave.
+5. Escolha Webcam acima/abaixo. Em Enquadramento, selecione manualmente a webcam
+   e o gameplay no original, ajustando regiões, alças, proporção e divisão.
+   Não presuma a posição. Confira HUD. O áudio deve permanecer único.
+6. Em Legendas, corrija um bloco, quebre linhas, ajuste tempos, divida e una.
+   Confira a invalidação do destaque por palavra no bloco alterado. Teste
+   fonte/tamanho/cor/contorno/fundo, posição/largura/linhas e margens.
+7. Salve template com nome. Volte à galeria, selecione dois cortes e aplique-o.
+   Confirme a substituição quando houver edição; textos e legendas individuais
+   devem permanecer. Volte ao editor e teste desfazer/refazer.
+8. Gere o render fiel curto. O navegador é aproximado para fontes/destaque;
+   confira o render antes de exportar. Se editar depois, gere-o novamente.
+9. Exporte horizontal e vertical, com SRT e MP4 legendado. Confira início/fim,
+   imagem, áudio único, legibilidade, sincronismo e manifesto. Se um lote falhar,
+   verifique que os clipes concluídos continuam disponíveis em Exportados.
+10. Feche com Ctrl+C e reabra. Confira regiões, legendas, revisão e histórico.
+    Reanalise e confirme que cortes editados/revisados continuam preservados.
+11. Em Configurações, confira VRAM/driver e relatório de teste real. Se desejar,
+    execute o mesmo trecho/modelo em CPU/GPU. Detecção não é prova de inferência;
+    registre solicitado/usado/precisão/fallback e não misture modelos na comparação.
+
+Registre também tempo de download, tempo de montagem/revisão, layouts aprovados,
+problemas de reenquadramento e qualidade das legendas. Não invente métricas.
+O protocolo abaixo continua útil para avaliação editorial dos candidatos.
+
 O objetivo é verificar a utilidade editorial para o canal Código Leonida.
 Os testes sintéticos do repositório não respondem a essa pergunta.
 
@@ -37,9 +73,9 @@ Os testes sintéticos do repositório não respondem a essa pergunta.
 12. Encerre com Ctrl+C na janela do aplicativo e abra novamente. Confira projeto,
     faixas salvas, texto corrigido, intervalos, estados e exportações anteriores.
 
-Reprocessar transcrição substitui a transcrição atual e limpa sugestões.
-Gerar sugestões novamente substitui a lista atual e seus estados de revisão.
-As exportações já concluídas permanecem disponíveis.
+Reprocessar transcrição substitui a transcrição global. Correções próprias dos
+cortes permanecem. Gerar sugestões novamente preserva cortes editados/revisados;
+pendentes sem edição podem ser substituídos. Exportações concluídas permanecem.
 
 ## Registro editorial — preencher com observações reais
 

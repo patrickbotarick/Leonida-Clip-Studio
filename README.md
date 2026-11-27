@@ -1,173 +1,178 @@
 # Leonida Clip Studio
 
-Aplicativo local para transformar gravações longas em sugestões de vídeos curtos,
-com transcrição em português, revisão humana e exportação. Protótipo 0.1 para
-gameplay e comentários do canal Código Leonida.
+Aplicativo local: **Importar → Analisar → Escolher cortes → Editar → Exportar**.
+A versão 0.2 evolui o protótipo, preservando projetos, originais e exportações.
+Interface PT-BR para gameplay e comentários do canal Código Leonida.
 
-Vídeos e transcrições permanecem neste computador. Ollama é opcional. Resultados
-sem modelo contextual são identificados como seleção por sinais de fala/áudio.
+## Instalar e abrir
 
-## Instalação no Windows
+Windows 10/11 x64, Node.js 22.12+ ou 24, Python 3.12 ou uv e Git.
 
-Requisitos: Windows 10/11 x64, Node.js 22.12+ ou 24, Git e Python 3.12 ou `uv`.
-Não é necessário administrador. O script não altera instalações globais.
+1. Execute **Configurar Leonida Clip Studio.bat**, inclusive para atualizar.
+2. Execute **Abrir Leonida Clip Studio.bat**.
+3. Abra [http://127.0.0.1:8765](http://127.0.0.1:8765).
 
-1. Abra a pasta do projeto, incluindo se o caminho contiver espaços.
-2. Execute **Configurar Leonida Clip Studio.bat**.
-3. O script cria `.venv`, instala `requirements-lock.txt`, executa `npm ci`,
-   compila a interface e verifica as ferramentas. Com `uv`, obtém Python 3.12
-   local em `.tools/python` se necessário; sem `uv`, requer `py -3.12` instalado.
-4. Se faltar FFprobe, baixa o pacote portable Gyan 9.1 em `.tools/ffmpeg`,
-   verificando SHA-256 fixado. O processamento usa FFmpeg 7.1 incluído no
-   `imageio-ffmpeg` fixado. A diferença é deliberada e foi testada.
+A configuração instala as versões do requirements-lock.txt na .venv e usa npm ci
+para o frontend. Com uv, obtém Python 3.12 local em .tools/python; sem uv, requer
+py -3.12 instalado. Não modifica instalações globais. FFmpeg 7.1 vem do wheel
+imageio-ffmpeg; FFprobe 9.1 portable é obtido com checksum verificado.
 
-A configuração requer Internet para pacotes e ferramentas. Nenhum modelo de
-transcrição é baixado durante a instalação. Antes do primeiro uso, a interface
-explica tamanho e destino e oferece autorização explícita para o download.
+O serviço escuta somente em loopback. Mantenha a janela aberta. **Ctrl+C** nessa
+janela encerra o aplicativo e seus processos próprios. Fechar somente a aba não
+encerra o serviço. Outra abertura reutiliza a instância do mesmo projeto.
+**Diagnosticar Leonida Clip Studio.bat** mostra dependências e caminhos.
 
-## Abrir e encerrar
+## Importar por arquivo ou YouTube
 
-Execute **Abrir Leonida Clip Studio.bat**. O navegador abre em
-[http://127.0.0.1:8765](http://127.0.0.1:8765).
+Em **Novo vídeo**, escolha MP4/MKV/MOV ou cole um link individual do YouTube.
+Importação local usa streaming e guarda uma cópia, sem modificar seu original.
 
-Mantenha a janela do aplicativo aberta. **Ctrl+C nessa janela** encerra o serviço
-e seus workers. Fechar somente a aba do navegador mantém o serviço em execução.
-Uma segunda abertura reutiliza a instância do mesmo projeto; uma porta ocupada
-por outro processo gera uma mensagem, sem encerrar esse processo.
+Para YouTube:
 
-**Diagnosticar Leonida Clip Studio.bat** mostra caminhos, versões, espaço livre
-e modelos Ollama disponíveis. A interface abre sem Ollama ou modelo Whisper.
+1. Cole URL comum, youtu.be, Shorts ou live encerrada.
+2. Escolha até 720p, até 1080p ou melhor disponível e **Consultar vídeo**.
+3. Confira título, canal, duração, miniatura e estimativa de tamanho, quando existir.
+4. Confirme o download. Acompanhe download, união e preparação da prévia.
+5. Abra a configuração. Opcionalmente confirme continuar usando configurações
+   de um projeto anterior; esse modo não autoriza novos downloads de modelos.
 
-## Importar e analisar
+Playlist na URL é removida: importa apenas o vídeo escolhido. Não há playlists,
+lives em andamento, login ou extração de cookies. Cancelamento afeta somente
+processos próprios. Nova tentativa pode retomar .part conforme suporte do yt-dlp.
+Completos são reutilizados após conferir tamanho, SHA-256 e FFprobe. Parciais
+não são exibidos como mídia pronta. Não amplia artificialmente a resolução.
 
-1. **Importar vídeo** aceita MP4, MKV e MOV, sujeitos aos codecs disponíveis.
-   A transferência usa streaming e grava uma cópia; seu arquivo original permanece
-   intacto. Aguarde inspeção e prévia. Os dados ficam em `data/projects/<id>`.
-2. Confira duração, resolução, FPS e as faixas com metadados. Escolha a faixa
-   de fala pelo conteúdo e ouça uma amostra de 20 s. Não deduza sua função pelo número.
-3. Escolha separadamente a **única faixa da exportação**. Não há mix automático
-   de áudio global, microfone, jogo ou Discord. Gere outra prévia para ouvir
-   o áudio de saída escolhido. É possível exportar sem áudio.
-4. Marque faixas auxiliares opcionais para medir energia, sem adicioná-las à saída.
-5. Para começar, processe um intervalo representativo de 3–5 minutos. Os campos
-   de início/fim usam segundos da gravação original; os tempos não são reiniciados.
-6. Selecione modelo multilíngue `base` ou `small`, CPU int8 inicialmente. `tiny`
-   é mais leve e menos preciso. Modelos maiores usam mais memória/disco. CUDA
-   requer bibliotecas compatíveis; se indisponível, o worker tenta CPU.
-7. Leia o aviso e autorize o download se o modelo ainda não estiver em `data/models`.
-   Transcreva a faixa. Há VAD e tempos por segmento/palavra. Áudios e transcrições
-   concluídos são reutilizados quando as configurações relevantes coincidem.
-8. Escolha Gameplay, Comentário ou Geral, mínimo/alvo/máximo (padrão 30/60/90 s),
-   quantidade máxima e instrução livre. A instrução é interpretada somente com
-   avaliação contextual habilitada. Clique **Gerar sugestões reais**.
+**O áudio disponível é o do vídeo publicado. Para usar faixas separadas, importe
+a gravação original.**
 
-Os candidatos usam estrutura de fala, pausas e variação medida de áudio. O motor
-nunca completa a lista com cortes aleatórios ou equidistantes. Pode retornar
-menos cortes ou nenhum. Picos sonoros não significam uma jogada reconhecida.
-Trechos sem fala podem gerar candidatos por energia, sem alegação semântica.
+yt-dlp 2026.11.23 e yt-dlp-ejs 0.8.0 estão fixados. Node é habilitado explicitamente
+como runtime JavaScript; o extra yt-dlp[default] instala EJS localmente. Não há
+componentes executáveis baixados durante a extração. Atualizações do extrator
+exigem revisar requirements.txt, regenerar o lockfile no ambiente isolado,
+consultar a documentação EJS e repetir consulta/download/cache/cancelamento.
 
-## Ollama opcional
+## Analisar
 
-Instale e inicie Ollama separadamente. No seu terminal, para obter um modelo leve
-quando ainda não estiver instalado, use `ollama pull llama3.2`. Esse download é
-opcional e não é executado pelo aplicativo.
+Selecione o projeto e **Preparar e analisar**. Ouça a amostra antes de atribuir
+funções às faixas: número não significa microfone, jogo ou Discord. Escolha
+separadamente fala, auxiliares para energia e **uma única faixa de saída**.
+Não há soma automática do mix global com faixas individuais.
 
-Em **Configuração**, confira `http://127.0.0.1:11434` e detecte os modelos locais.
-No estúdio, escolha um deles em **Avaliação contextual**. Somente HTTP em loopback
-é aceito, sem provedores externos. Modelos de nuvem não são oferecidos.
+Comece com um intervalo de 3–5 minutos. Tempos de configuração são segundos do
+original. Transcreva em português com modelo multilíngue e automático/CPU/GPU
+validada. Antes do primeiro download, o app explica tamanho e destino e pede
+autorização. Modelos ficam em data/models; o app abre sem modelo instalado.
+Há VAD, segmentos, palavras e caches de resultados concluídos.
 
-O worker envia somente transcrição/contexto ao Ollama local, em lotes limitados.
-O schema restringe IDs e citações reais; o backend valida limites, evidências
-e notas antes de converter IDs em tempos. Avalia gancho, clareza independente,
-desfecho, relevância e novidade. Usa CPU e `keep_alive=0` para limitar disputa
-por VRAM. A transcrição ocorre em outro processo e termina antes da análise.
+Configure Gameplay/Comentário/Geral, mínimo/alvo/máximo (30/60/90 s), quantidade e
+instrução. Gere sugestões por fala/pausas/energia ou habilite Ollama contextual.
+A instrução livre só é interpretada no modo contextual. Prioridade organiza a
+revisão, com critérios visíveis; não é probabilidade de viralização.
 
-Se o provedor estiver indisponível ou sua resposta falhar, a seleção básica
-continua disponível e aparece com seu método verdadeiro. Respostas inválidas
-não viram cortes com timestamps inventados. Um modelo pode rejeitar todos os
-candidatos ou não obedecer bem à intenção editorial; revise sempre.
+Ollama é opcional. Inicie-o separadamente e instale um modelo, por exemplo com
+ollama pull llama3.2. Apenas HTTP em loopback é aceito. Configurações oferece
+execução automática ou CPU. Automático não fixa num_gpu: 0. A fila é sequencial:
+o processo Whisper termina antes da avaliação contextual. O backend valida IDs,
+citações e intervalos; falhas mantêm candidatos básicos com método verdadeiro.
 
-## Revisar e exportar
+Reanalisar preserva cortes editados/revisados, legendas próprias e feedback.
+A transcrição global pode ser substituída ao retranscrever, mas correções dos
+cortes são independentes e permanecem. Não há preenchimento artificial da lista.
 
-- Selecione uma sugestão, reproduza somente o intervalo salvo, ajuste entrada/
-  saída por números ou sliders e use a posição atual do player quando útil.
-- Salve o título/limites. Aprove, descarte ou restaure. A prioridade serve para
-  ordenar revisão; seus critérios são mostrados e não representam viralização.
-- Em **Transcrição**, clique nos tempos para navegar; edite e saia do campo para
-  salvar o texto das legendas. Também é possível baixar a transcrição SRT completa.
-- Marque explicitamente os cortes aprovados que serão exportados.
-- Escolha horizontal com composição original, vertical 1080×1920 com quadro
-  completo e fundo, ou vertical com recorte horizontal ajustável. Confira a
-  prévia para preservar HUD; não há identificação automática de webcam.
-- SRT separado sempre acompanha o corte. Opcionalmente incorpore legendas
-  brancas com fundo/contorno e margens para leitura; requer filtro libass/subtitles.
-- Exporte e baixe em **Exportações**: MP4 H.264/AAC, SRT com tempos relativos,
-  JSON com intervalos/justificativas e CSV para consulta. CSV não foi validado
-  como importação direta no Premiere. Há recodificação para cortes precisos.
+## Galeria, editor e templates
 
-Projetos, configurações de áudio, legendas corrigidas, revisão e exportações
-persistem em SQLite. Tarefas interrompidas aparecem no histórico com **Retomar /
-reprocessar**, que reutiliza caches completos. Cancelar encerra os subprocessos
-da tarefa, sem encerrar processos de outros projetos. O servidor Ollama externo
-pode terminar uma inferência já recebida mesmo depois do cancelamento do cliente.
+A galeria oferece paginação de oito cards, filtros, ordenação, seleção múltipla,
+feedback, título, aprovação, descarte/restauração e exportação em lote. Miniaturas
+são preparadas sob demanda e só um card reproduz por vez. Não renderiza vídeos
+finais antecipadamente.
 
-**Reprocessar transcrição substitui texto/legendas e limpa sugestões. Gerar
-sugestões novamente substitui a lista e os estados de revisão anteriores.**
-Exportações concluídas são mantidas.
+Em **Editar**, ajuste entrada/saída, cursor e composição. Tempos original e
+relativo são distintos. Espaço reproduz; setas movem 0,25 s (Shift: 1 s);
+Ctrl+Z/Ctrl+Shift+Z desfaz/refaz; Ctrl+S salva. Atalhos não interferem na digitação.
+Autosave mostra o estado real; histórico é persistente e conflitos entre janelas
+não sobrescrevem silenciosamente a versão salva. Propriedades são recolhíveis.
 
-## Testes e desenvolvimento
+Templates:
 
-Com a configuração concluída, na raiz:
+- Quadro completo: ajustar ao vertical com fundo sólido configurável.
+- Preencher vertical: recorte, posição e zoom.
+- Webcam acima: webcam superior e gameplay abaixo.
+- Webcam abaixo: gameplay superior e webcam inferior.
+- Faixa de título: composição com texto individual e espaço para legendas.
 
-```powershell
-& .\.venv\Scripts\python.exe -m pytest -q
-& .\.venv\Scripts\python.exe -m scripts.diagnose
-Push-Location frontend
-npm.cmd run build
-npm.cmd audit
-Pop-Location
-```
+Em **Enquadramento**, escolha Webcam/Gameplay e arraste no original para criar
+uma região. Arraste a região para mover ou a alça para redimensionar; use os campos
+numéricos para precisão. Escolha ajustar/preencher e divisão de altura. Nenhuma
+posição de webcam é presumida. Coordenadas 0–1 funcionam em diferentes resoluções.
+Somente a imagem é duplicada: áudio continua único.
 
-Testes de modelo são opcionais e separados dos testes determinísticos. Encerre
-o aplicativo antes do teste completo, pois ele usa a área de dados local:
+Salve um template com nome e aplique a vários selecionados. O app pede confirmação
+para substituir edições existentes de layout/estilo; textos e legendas individuais
+permanecem. Ajuste a região antes de exportar templates de webcam.
 
-```powershell
-# Gera somente fala sintética local, sem acessar gravações pessoais.
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\speech-fixture.ps1
-# Baixa tiny (~75 MB) em data/models se ausente; usa llama3.2 já instalado.
-& .\.venv\Scripts\python.exe -m scripts.check_models
-# Apenas o teste contextual real, sem download de modelo Ollama:
-& .\.venv\Scripts\python.exe -m scripts.check_context
-```
+## Legendas
 
-`scripts.fixture` cria mídia sintética de sincronismo com um clarão e duas
-faixas de frequências diferentes. Isso testa edição e faixas, não qualidade
-editorial. Relatórios e mídia ficam em `data`, fora do Git.
+Em **Legendas**, edite texto, quebras, início/fim, divida/una/remova blocos.
+Clique no tempo para navegar. Há fonte, tamanho, cores, contorno, fundo, posição,
+largura, linhas e margem configurável, com presets branco/ciano/amarelo.
+Guias não representam uma área segura universal para redes sociais.
 
-Para desenvolvimento da UI, `npm run dev` dentro de `frontend` usa Vite em
-loopback e proxy para o serviço em 8765. A abertura normal usa o build estático.
+Destaque por palavra só usa alinhamento válido. Alterar texto, tempos ou estrutura
+invalida os tempos daquele bloco. Não são inventados tempos para palavras novas.
+Blocos longos são repartidos em eventos legíveis, sem descartar texto corrigido.
 
-## Limitações comprovadas
+Canvas do navegador é **aproximado** para fontes/quebras/destaques. **Gerar prévia
+fiel de 5 segundos** usa o mesmo FFmpeg/ASS da saída. Depois de editar, gere outra
+prévia. SRT corrigido salvo pode ser baixado pelo editor.
 
-O teste com gameplay real ainda está pendente. Whisper `tiny`/CPU e Ollama
-`llama3.2` foram executados; modelos Whisper maiores e CUDA não foram validados
-neste computador. A qualidade contextual do modelo pequeno é limitada.
+## Exportação
 
-Não há detecção especializada de jogadas, cenas ou movimento, composição de
-webcam, editor completo, XML/Premiere, publicação, login, serviços externos ou REA.
-Preparar proxy integral e guardar áudio PCM/cópia do vídeo requer tempo e espaço;
-esta versão não foi medida com gravações de várias horas. A prévia de composição
-é aproximada; confira o MP4 exportado. Upload interrompido precisa ser refeito.
+Exporte pelo editor ou por seleção na galeria. A confirmação informa quando
+aprovará cortes pendentes/descartados. Escolha vertical 1080×1920 com composição
+revisada ou horizontal com quadro original, uma faixa de áudio ou sem áudio,
+e incorporação de legendas/título ativado.
 
-Leia [o estado e as evidências de validação](docs/DEVELOPMENT_STATUS.md),
-[o roadmap](docs/ROADMAP.md) e [o teste guiado com seu vídeo](docs/TESTE_INICIAL.md).
+Cada corte gera MP4 H.264/AAC e SRT. Manifesto JSON inclui layout, recortes,
+título, legendas, justificativas e faixa; CSV é para consulta, sem promessa de
+importação no Premiere. ASS guarda os estilos. Há recodificação precisa e
+validação de duração/resolução/faixa única. Sucessos do lote ficam disponíveis
+mesmo se outro clipe falhar ou a tarefa for cancelada.
 
-## Documentações usadas para compatibilidade
+## GPU opcional
 
-[FastAPI](https://fastapi.tiangolo.com/tutorial/request-files/),
-[Faster-whisper](https://github.com/SYSTRAN/faster-whisper),
-[Ollama: saídas estruturadas](https://docs.ollama.com/capabilities/structured-outputs),
-[Vite](https://vite.dev/guide/),
-[FFmpeg: filtros](https://ffmpeg.org/ffmpeg-filters.html) e
-[distribuições Windows indicadas pelo FFmpeg](https://ffmpeg.org/download.html).
-Versões Python estão em `requirements-lock.txt`; npm em `frontend/package-lock.json`.
+A instalação normal funciona em CPU. Para bibliotecas CUDA somente na .venv:
+
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\setup-gpu.ps1
+
+O download opcional é de aproximadamente 1,2 GB, com versões em requirements-gpu.txt.
+Não instala drivers nem altera PATH global. Execute o teste real em Configurações
+com faixa de fala e tiny já instalado; só depois a GPU aparece validada.
+O app mostra solicitado/usado, modelo, precisão e motivo de fallback, inclusive
+para falhas durante a iteração. Cache não representa nova inferência.
+
+No PC testado: i5-12400F, ~31,8 GiB RAM, RTX 3050 **6.144 MiB**. Em um único trecho
+sintético de 20 s, tiny/beam 5/float32 em ambos mediu CPU 1,250 s e CUDA 1,110 s,
+incluindo carregamento. Isso não prova ganho em vídeos longos ou modelos maiores.
+Exportação usa libx264; NVENC não é anunciado.
+
+## Verificação e limites
+
+    .venv\Scripts\python.exe -m pytest -q
+    cd frontend
+    npm.cmd run build
+    npm.cmd audit
+
+Teste contextual real separado: .venv\Scripts\python.exe -m scripts.check_context --device auto.
+Leia [o estado de desenvolvimento](docs/DEVELOPMENT_STATUS.md), [roadmap](docs/ROADMAP.md),
+[teste guiado](docs/TESTE_INICIAL.md) e [referência UX](docs/UX_REFERENCE.md).
+
+Qualidade editorial exige revisão humana. Não há detecção de jogadas, tracking
+automático de webcam, publicação, editor multifaixa completo, serviços remotos ou
+REA. Proxies/cópias/PCM/modelos usam disco. Inferência/render interrompidos são
+reprocessados com caches completos, sem prometer retomada interna. Ollama externo
+pode concluir uma requisição já recebida após cancelamento; o app não o encerra.
+
+Fontes: [yt-dlp/EJS](https://github.com/yt-dlp/yt-dlp/wiki/EJS),
+[Faster-whisper/CUDA](https://github.com/SYSTRAN/faster-whisper),
+[FFmpeg](https://ffmpeg.org/ffmpeg-filters.html), [Ollama](https://docs.ollama.com/api/ps),
+[FastAPI](https://fastapi.tiangolo.com/) e [Vite](https://vite.dev/guide/).

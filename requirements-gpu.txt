@@ -1,0 +1,3 @@
+# Optional Windows x64 libraries, installed only into this project's .venv.
+nvidia-cublas-cu12==12.9.1.4
+nvidia-cudnn-cu12==9.28.1.4

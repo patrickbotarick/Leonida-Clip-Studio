@@ -1,0 +1,1477 @@
+import React, { useEffect, useRef, useState } from "react";
+import {
+  FolderOpen,
+  Plus,
+  LayoutTemplate,
+  Download,
+  Settings2,
+  Scissors,
+  Link,
+  Check,
+  Play,
+  ThumbsUp,
+  ThumbsDown,
+  SlidersHorizontal,
+  ArrowLeft,
+  LoaderCircle,
+  ChevronLeft,
+  ChevronRight,
+  Film,
+} from "lucide-react";
+import {
+  api,
+  Cut,
+  defaultLayout,
+  Edit,
+  Job,
+  Project,
+  stamp,
+  Template,
+} from "./domain";
+import { Editor } from "./Editor";
+import { Composition } from "./Composition";
+import { LegacyStudio } from "./LegacyStudio";
+
+type Diagnostic = {
+  ollama_runtime?: {name:string;size_vram:number;size:number}[];
+  gpu: string;
+  hardware: { cuda_validated: boolean; cuda_error?: string; model?: string };
+  free_gb: number;
+  data_dir: string;
+  tools: Record<string, string>;
+};
+export function Studio() {
+  const [projects, setProjects] = useState<
+      Pick<Project, "id" | "name" | "status" | "meta">[]
+    >([]),
+    [key, setKey] = useState(localStorage.getItem("leonida-project") ?? ""),
+    [project, setProject] = useState<Project | null>(null),
+    [page, setPage] = useState("projects"),
+    [jobs, setJobs] = useState<Job[]>([]),
+    [templates, setTemplates] = useState<Template[]>([]),
+    [error, setError] = useState(""),
+    [notice, setNotice] = useState(""),
+    [upload, setUpload] = useState<number | null>(null),
+    [editor, setEditor] = useState(""),
+    [collapsed, setCollapsed] = useState(false);
+  const [filter, setFilter] = useState("all"),
+    [sort, setSort] = useState("priority"),
+    [galleryPage, setGalleryPage] = useState(0),
+    [selection, setSelection] = useState<string[]>([]),
+    [playing, setPlaying] = useState(""),
+    [batchTemplate, setBatchTemplate] = useState("builtin-fit");
+  const [url, setUrl] = useState(""),
+    [quality, setQuality] = useState("1080"),
+    [youtubeKey, setYoutubeKey] = useState(""),
+    [continueFrom, setContinueFrom] = useState(""),
+    [usePrevious, setUsePrevious] = useState(false);
+  const [exportIds, setExportIds] = useState<string[]>([]),
+    [exportMode, setExportMode] = useState("vertical-fit"),
+    [burn, setBurn] = useState(true),
+    [output, setOutput] = useState<number | null>(null),
+    [diagnostic, setDiagnostic] = useState<Diagnostic | null>(null),
+    [ollamaDevice, setOllamaDevice] = useState(
+      localStorage.getItem("leonida-ollama-device") ?? "auto",
+    );
+  const input = useRef<HTMLInputElement>(null),
+    xhr = useRef<XMLHttpRequest | null>(null),
+    scroll = useRef(0),
+    requested = useRef(new Set<string>()),
+    keyRef = useRef(key),
+    outputFor = useRef("");
+  keyRef.current = key;
+  const busy = jobs.some(
+      (j) => j.project_id === key && ["queued", "running"].includes(j.status),
+    ),
+    active = jobs.filter((j) => ["queued", "running"].includes(j.status));
+  async function refresh() {
+    const [list, tasks] = await Promise.all([
+      api<typeof projects>("/projects"),
+      api<Job[]>("/jobs"),
+    ]);
+    setProjects(list);
+    setJobs(tasks);
+    if (keyRef.current) {
+      const id = keyRef.current;
+      const p = await api<Project>("/projects/" + id);
+      if (keyRef.current === id) {
+        setProject(p);
+        if (outputFor.current !== id && p.meta) {
+          setOutput(
+            p.audio_settings
+              ? p.audio_settings.output_track
+              : (p.meta.audio[0]?.index ?? null),
+          );
+          outputFor.current = id;
+        }
+      }
+    }
+  }
+  const run = (action: () => Promise<unknown>) => {
+    setError("");
+    void action().catch((e) => setError(e.message));
+  };
+  const loadTemplates = () => {
+    void api<Template[]>("/templates")
+      .then(setTemplates)
+      .catch((e) => setError(e.message));
+  };
+  useEffect(() => {
+    run(refresh);
+    loadTemplates();
+    void api<Diagnostic>("/diagnostics")
+      .then(setDiagnostic)
+      .catch((e) => setError(e.message));
+    const timer = setInterval(() => {
+      void refresh().catch((e) => setError(e.message));
+    }, 1800);
+    return () => clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    setProject(null);
+    setSelection([]);
+    setPlaying("");
+    setEditor("");
+    setGalleryPage(0);
+    localStorage.setItem("leonida-project", key);
+    if (key) void refresh().catch((e) => setError(e.message));
+  }, [key]);
+  useEffect(() => {
+    if (
+      project?.meta &&
+      !project.thumbnail &&
+      !busy &&
+      !requested.current.has(key)
+    ) {
+      requested.current.add(key);
+      run(async () => {
+        await api(`/projects/${key}/poster`, {});
+        await refresh();
+      });
+    }
+  }, [project?.meta, busy, key]);
+  function choose(id: string) {
+    setKey(id);
+    setPage("projects");
+  }
+  function importFile(file: File) {
+    setUpload(0);
+    setError("");
+    const req = new XMLHttpRequest();
+    xhr.current = req;
+    req.open("POST", "/api/import?filename=" + encodeURIComponent(file.name));
+    req.setRequestHeader("Content-Type", "application/octet-stream");
+    req.upload.onprogress = (ev) => {
+      if (ev.lengthComputable)
+        setUpload(Math.round((ev.loaded / ev.total) * 100));
+    };
+    req.onload = () => {
+      setUpload(null);
+      try {
+        const result = JSON.parse(req.responseText);
+        if (req.status >= 400)
+          throw new Error(result.detail || "Falha na importação");
+        setKey(result.project_id);
+        setPage("analysis");
+        void refresh();
+      } catch (e) {
+        setError((e as Error).message);
+      }
+    };
+    req.onerror = () => {
+      setUpload(null);
+      setError("Conexão interrompida; importe o arquivo novamente.");
+    };
+    req.onabort = () => {
+      setUpload(null);
+      setNotice("Importação cancelada.");
+    };
+    req.send(file);
+  }
+  async function lookup() {
+    setContinueFrom(key);
+    const result = await api<{ project_id: string }>("/youtube/info", {
+      url,
+      quality,
+    });
+    setYoutubeKey(result.project_id);
+    setKey(result.project_id);
+    setPage("new");
+    await refresh();
+  }
+  function editCut(c: Cut) {
+    scroll.current = window.scrollY;
+    setPlaying("");
+    setEditor(c.id);
+  }
+  async function review(c: Cut, status: string) {
+    await api(
+      `/projects/${key}/suggestions/${c.id}`,
+      { title: c.title, start: c.start, end: c.end, status },
+      "PATCH",
+    );
+    await refresh();
+  }
+  async function feedback(
+    c: Cut,
+    value: string,
+    note = c.feedback?.note ?? "",
+  ) {
+    await api(
+      `/projects/${key}/clips/${c.id}/feedback`,
+      { value, note },
+      "PUT",
+    );
+    await refresh();
+  }
+  async function applyTemplate() {
+    try {
+      await api(`/projects/${key}/apply-template`, {
+        ids: selection,
+        template_id: batchTemplate,
+      });
+    } catch (e) {
+      if (!(e as Error).message.includes("Confirme")) throw e;
+      if (
+        !confirm(
+          "Substituir layout e estilo nos cortes selecionados? As legendas corrigidas e os textos individuais serão preservados.",
+        )
+      )
+        return;
+      await api(`/projects/${key}/apply-template`, {
+        ids: selection,
+        template_id: batchTemplate,
+        overwrite_confirmed: true,
+      });
+    }
+    setNotice("Template aplicado aos cortes selecionados.");
+    await refresh();
+  }
+  async function askExport(ids: string[]) {
+    setExportIds(ids);
+  }
+  async function doExport() {
+    if (!project) return;
+    for (const id of exportIds) {
+      const c = project.suggestions.find((c) => c.id === id);
+      if (c && c.status !== "approved") await review(c, "approved");
+    }
+    await api(`/projects/${key}/export`, {
+      ids: exportIds,
+      mode: exportMode,
+      output_track: output,
+      burn_subtitles: burn,
+      use_edit: true,
+    });
+    setExportIds([]);
+    setNotice(
+      "Exportação adicionada à fila. Resultados e falhas por corte aparecem em Exportados.",
+    );
+    await refresh();
+  }
+  const clips = (project?.suggestions ?? [])
+    .filter((c) => filter === "all" || c.status === filter)
+    .sort((a, b) =>
+      sort === "original"
+        ? a.start - b.start
+        : sort === "duration"
+          ? b.end - b.start - (a.end - a.start)
+          : b.score - a.score,
+    );
+  const pages = Math.max(1, Math.ceil(clips.length / 8)),
+    visible = clips.slice(galleryPage * 8, galleryPage * 8 + 8);
+  const currentJobs = jobs.filter((j) => j.project_id === key).slice(0, 12);
+  useEffect(() => {
+    if (!project?.preview || busy || editor || page !== "projects") return;
+    const ids = visible.filter((c) => !c.thumbnail).map((c) => c.id);
+    const token = "thumbs:" + key + ":" + ids.join(",");
+    if (!ids.length || requested.current.has(token)) return;
+    requested.current.add(token);
+    void api(`/projects/${key}/clip-thumbnails`, { ids })
+      .then(refresh)
+      .catch((e) => setError(e.message));
+  }, [
+    key,
+    page,
+    galleryPage,
+    filter,
+    sort,
+    busy,
+    project?.preview,
+    project?.suggestions,
+    editor,
+  ]);
+  const linkInfo = key === youtubeKey ? project?.youtube_info : null;
+  function taskList() {
+    return (
+      <>
+        {upload !== null && (
+          <div className="processing">
+            <LoaderCircle className="spin" size={17} />
+            <span>
+              Importando arquivo · {upload}%
+              <progress value={upload} max={100} />
+            </span>
+            <button onClick={() => xhr.current?.abort()}>Cancelar</button>
+          </div>
+        )}
+        {active.map((j) => (
+          <div key={j.id} className="processing">
+            <LoaderCircle className="spin" size={17} />
+            <div>
+              <strong>
+                {projects.find((p) => p.id === j.project_id)?.name ?? "Projeto"}
+              </strong>
+              <span>
+                {j.stage}
+                {j.progress !== null ? ` · ${j.progress}%` : ""} · decorrido{" "}
+                {stamp(Date.now() / 1000 - j.created)}
+              </span>
+              {j.progress !== null && <progress value={j.progress} max={100} />}
+              <small>
+                {j.speed_bps
+                  ? `${(j.speed_bps / 1024 / 1024).toFixed(1)} MB/s`
+                  : ""}
+                {j.eta_seconds ? ` · ETA ${stamp(j.eta_seconds)}` : ""}
+              </small>
+            </div>
+            <button
+              onClick={() =>
+                run(async () => {
+                  await api(`/jobs/${j.id}/cancel`, {});
+                  await refresh();
+                })
+              }
+            >
+              Cancelar
+            </button>
+          </div>
+        ))}
+      </>
+    );
+  }
+  if (editor && project?.meta)
+    return (
+      <>
+        <div className="editor-tasks">{taskList()}</div>
+        <Editor
+          key={key + "-" + editor}
+          project={project}
+          cutId={editor}
+          templates={templates}
+          onClose={() => {
+            setEditor("");
+            requestAnimationFrame(() => window.scrollTo(0, scroll.current));
+          }}
+          onRefresh={() => void refresh()}
+          onExport={askExport}
+          onTemplate={loadTemplates}
+        />
+        {exportModal()}
+      </>
+    );
+  function exportModal() {
+    if (!exportIds.length || !project) return null;
+    const pending = exportIds.some(
+      (id) =>
+        project.suggestions.find((c) => c.id === id)?.status !== "approved",
+    );
+    return (
+      <div className="modal-backdrop">
+        <section
+          className="export-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirmar exportação"
+        >
+          <h2>Exportar {exportIds.length} corte(s)</h2>
+          <p>Usaremos os layouts e as legendas salvos de cada corte.</p>
+          <label>
+            Formato
+            <select
+              value={exportMode}
+              onChange={(e) => setExportMode(e.target.value)}
+            >
+              <option value="vertical-fit">
+                Vertical 1080 × 1920 · composição revisada
+              </option>
+              <option value="horizontal">Horizontal · quadro original</option>
+            </select>
+          </label>
+          <label>
+            Uma única faixa de saída
+            <select
+              value={output ?? ""}
+              onChange={(e) =>
+                setOutput(e.target.value === "" ? null : +e.target.value)
+              }
+            >
+              <option value="">Sem áudio</option>
+              {project.meta?.audio.map((t) => (
+                <option key={t.index} value={t.index}>
+                  Faixa {t.index} ·{" "}
+                  {t.tags.title ?? t.tags.handler_name ?? "sem identificação"} ·{" "}
+                  {t.channels}ch
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={burn}
+              onChange={(e) => setBurn(e.target.checked)}
+            />{" "}
+            Incorporar as legendas corrigidas e o título ativado
+          </label>
+          <p className="small muted">
+            SRT separado e manifesto sempre acompanham o vídeo. Em layouts com
+            webcam, selecione as regiões antes de exportar.
+          </p>
+          {pending && (
+            <p className="warning">
+              Há cortes pendentes/descartados na seleção. A confirmação abaixo
+              também os aprovará.
+            </p>
+          )}
+          <div className="inline-actions">
+            <button onClick={() => setExportIds([])}>Voltar</button>
+            <button
+              className="primary"
+              disabled={busy}
+              onClick={() => run(doExport)}
+            >
+              {pending
+                ? "Aprovar selecionados e exportar"
+                : "Exportar selecionados"}
+            </button>
+          </div>
+        </section>
+      </div>
+    );
+  }
+  return (
+    <div className={`studio-shell ${collapsed ? "rail-collapsed" : ""}`}>
+      <aside className="rail">
+        <a
+          className="studio-brand"
+          href="#"
+          onClick={(e) => {
+            e.preventDefault();
+            setPage("projects");
+          }}
+        >
+          <span>
+            <Scissors size={23} />
+          </span>
+          <div>
+            Leonida<small>CLIP STUDIO</small>
+          </div>
+        </a>
+        <button
+          className="rail-collapse"
+          onClick={() => setCollapsed(!collapsed)}
+          aria-label="Recolher navegação"
+        >
+          <ChevronLeft size={15} />
+        </button>
+        <div className="rail-label">ESTÚDIO LOCAL</div>
+        <nav>
+          {[
+            ["projects", FolderOpen, "Projetos"],
+            ["new", Plus, "Novo vídeo"],
+            ["templates", LayoutTemplate, "Templates"],
+            ["exports", Download, "Exportados"],
+            ["settings", Settings2, "Configurações"],
+          ].map(([id, Icon, label]) => {
+            const I = Icon as typeof Plus;
+            return (
+              <button
+                key={String(id)}
+                className={page === id ? "active" : ""}
+                title={String(label)}
+                onClick={() => {
+                  setPage(String(id));
+                  setPlaying("");
+                }}
+              >
+                <I size={18} />
+                <span>{String(label)}</span>
+              </button>
+            );
+          })}
+        </nav>
+        <div className="rail-label">VÍDEOS RECENTES</div>
+        <div className="rail-projects">
+          {projects.map((p) => (
+            <button
+              key={p.id}
+              className={key === p.id ? "current" : ""}
+              title={p.name}
+              onClick={() => choose(p.id)}
+            >
+              <Film size={15} />
+              <span>
+                {p.name}
+                <small>
+                  {p.meta
+                    ? stamp(p.meta.duration)
+                    : p.status === "consulting"
+                      ? "Consultando link"
+                      : p.status === "awaiting_download"
+                        ? "Aguardando confirmação"
+                        : p.status}
+                </small>
+              </span>
+            </button>
+          ))}
+        </div>
+        <div className="rail-local">
+          <span className="dot" /> Processamento local
+          <small>Você revisa. Você decide.</small>
+        </div>
+      </aside>
+      <main className="studio-main">
+        <header className="studio-header">
+          <div>
+            <div className="eyebrow">CÓDIGO LEONIDA / LEONIDA CLIP STUDIO</div>
+            <h1>
+              {page === "projects"
+                ? "Momentos que merecem um corte."
+                : page === "new"
+                  ? "Seu próximo vídeo começa aqui."
+                  : page === "templates"
+                    ? "Uma composição, muitos cortes."
+                    : page === "exports"
+                      ? "Seus cortes, prontos para sair."
+                      : page === "analysis"
+                        ? "Prepare a análise do vídeo."
+                        : "Processamento no seu computador."}
+            </h1>
+          </div>
+          <button className="primary" onClick={() => setPage("new")}>
+            <Plus size={17} /> Novo vídeo
+          </button>
+        </header>
+        <label className="project-switcher">
+          Projeto atual
+          <select
+            aria-label="Escolher projeto"
+            value={key}
+            onChange={(event) => choose(event.target.value)}
+          >
+            <option value="">Selecione um projeto</option>
+            {projects.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <input
+          ref={input}
+          type="file"
+          accept=".mp4,.mkv,.mov"
+          hidden
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) importFile(f);
+            e.target.value = "";
+          }}
+        />
+        {error && (
+          <div className="alert error" role="alert">
+            {error}
+            <button onClick={() => setError("")}>Fechar</button>
+          </div>
+        )}
+        {notice && (
+          <div className="notice" role="status">
+            {notice}
+            <button onClick={() => setNotice("")}>×</button>
+          </div>
+        )}
+        {taskList()}
+        {page === "new" ? (
+          <section className="new-video">
+            <div className="import-local panel">
+              <span className="import-icon">
+                <FolderOpen size={34} />
+              </span>
+              <div className="eyebrow">GRAVAÇÃO ORIGINAL</div>
+              <h2>Um arquivo. Todas as suas faixas.</h2>
+              <p>
+                Importe sua gravação para escolher microfone, jogo, Discord ou
+                mix pelo conteúdo.
+              </p>
+              <button
+                className="primary"
+                disabled={upload !== null}
+                onClick={() => input.current?.click()}
+              >
+                Escolher arquivo local
+              </button>
+              <small>MP4, MKV ou MOV · original preservado</small>
+            </div>
+            <div className="import-youtube panel">
+              <span className="import-icon">
+                <Link size={30} />
+              </span>
+              <div className="eyebrow">VÍDEO PUBLICADO</div>
+              <h2>Importar do YouTube</h2>
+              <label>
+                Link de um vídeo, Shorts ou live encerrada
+                <input
+                  value={url}
+                  onChange={(e) => setUrl(e.target.value)}
+                  placeholder="https://www.youtube.com/watch?v=…"
+                />
+              </label>
+              <label>
+                Qualidade máxima
+                <select
+                  value={quality}
+                  onChange={(e) => setQuality(e.target.value)}
+                >
+                  <option value="720">Até 720p</option>
+                  <option value="1080">Até 1080p</option>
+                  <option value="best">Melhor disponível</option>
+                </select>
+              </label>
+              <button
+                disabled={!url.trim() || busy}
+                onClick={() => run(lookup)}
+              >
+                Consultar vídeo
+              </button>
+              <p className="small muted">
+                Vídeos individuais públicos. Sem playlists, lives em andamento,
+                cookies ou login.
+              </p>
+              {linkInfo && (
+                <div className="youtube-confirm">
+                  {linkInfo.thumbnail && (
+                    <img
+                      src={linkInfo.thumbnail}
+                      alt="Miniatura do vídeo consultado"
+                    />
+                  )}
+                  <h3>{linkInfo.title}</h3>
+                  <p>
+                    {linkInfo.channel} · {stamp(linkInfo.duration)} ·{" "}
+                    {linkInfo.estimated_bytes
+                      ? `~${Math.round(linkInfo.estimated_bytes / 1024 / 1024)} MB`
+                      : "Tamanho não informado pelo YouTube"}
+                  </p>
+                  <p className="warning">
+                    O áudio disponível é o do vídeo publicado. Para usar faixas
+                    separadas, importe a gravação original.
+                  </p>
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={usePrevious}
+                      onChange={(e) => setUsePrevious(e.target.checked)}
+                    />{" "}
+                    Continuar automaticamente com configurações já confirmadas
+                  </label>
+                  {usePrevious && (
+                    <>
+                      <select
+                        aria-label="Projeto com configurações confirmadas"
+                        value={continueFrom}
+                        onChange={(e) => setContinueFrom(e.target.value)}
+                      >
+                        <option value="">Selecione um projeto anterior</option>
+                        {projects
+                          .filter((p) => p.id !== youtubeKey && p.meta)
+                          .map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name}
+                            </option>
+                          ))}
+                      </select>
+                      <p className="small muted">
+                        Usa modelo/critério do projeto anterior, sem autorizar
+                        novos downloads de modelos. Processa a duração do vídeo
+                        publicado com sua única faixa.
+                      </p>
+                    </>
+                  )}
+                  <button
+                    className="primary"
+                    disabled={busy || (usePrevious && !continueFrom)}
+                    onClick={() =>
+                      run(async () => {
+                        await api(`/projects/${key}/youtube/download`, {
+                          quality,
+                          confirmed: true,
+                          continue_from: usePrevious ? continueFrom : null,
+                        });
+                        setNotice(
+                          "Download confirmado. Você pode cancelar ou repetir a etapa no histórico.",
+                        );
+                        await refresh();
+                      })
+                    }
+                  >
+                    Confirmar download{" "}
+                    {quality === "best"
+                      ? "na melhor qualidade"
+                      : `até ${quality}p`}
+                  </button>
+                  {project?.meta && (
+                    <button onClick={() => setPage("analysis")}>
+                      Abrir configuração da análise <ChevronRight size={14} />
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </section>
+        ) : page === "analysis" ? (
+          project ? (
+            <>
+              <div className="flow-tabs">
+                <button onClick={() => setPage("projects")}>
+                  <ArrowLeft size={15} /> Galeria de cortes
+                </button>
+                <a href={`/api/projects/${key}/transcript.srt`}>
+                  Baixar transcrição completa SRT
+                </a>
+              </div>
+              <div className="preserve-note">
+                Ao analisar novamente, cortes editados, aprovados, descartados e
+                suas legendas próprias serão preservados. Sugestões pendentes
+                sem edição podem ser substituídas.
+              </div>
+              {project.transcription_runtime && (
+                <div className="runtime-info">
+                  Solicitado: {project.transcription_runtime.requested} ·
+                  utilizado: {project.transcription_runtime.used} · modelo:{" "}
+                  {project.transcription_runtime.model} · precisão:{" "}
+                  {project.transcription_runtime.precision}
+                  {project.transcription_runtime.cache
+                    ? " · resultado do cache"
+                    : ""}
+                  {project.transcription_runtime.fallback_reason && (
+                    <p className="warning">
+                      {project.transcription_runtime.fallback_reason}
+                    </p>
+                  )}
+                </div>
+              )}
+              <div className="legacy-host" key={key}>
+                <LegacyStudio projectId={key} />
+              </div>
+            </>
+          ) : (
+            <p>Escolha ou importe um vídeo primeiro.</p>
+          )
+        ) : page === "templates" ? (
+          <section>
+            <p className="muted">
+              Templates guardam composição, regiões proporcionais e estilo.
+              Textos individuais e legendas corrigidas permanecem em cada corte.
+            </p>
+            <div className="template-library">
+              {templates.map((t) => (
+                <article className="panel" key={t.id}>
+                  <span className={`template-art ${t.layout.kind}`}>
+                    <LayoutTemplate size={30} />
+                  </span>
+                  <h3>{t.name}</h3>
+                  <p className="small muted">
+                    {t.id.startsWith("builtin-")
+                      ? "Template base"
+                      : "Preset salvo"}{" "}
+                    ·{" "}
+                    {t.layout.webcam
+                      ? "Região de webcam definida"
+                      : "Webcam precisa de seleção manual para layouts duplos"}
+                  </p>
+                  <button
+                    disabled={!selection.length || busy}
+                    onClick={() => {
+                      setBatchTemplate(t.id);
+                      run(async () => {
+                        try {
+                          await api(`/projects/${key}/apply-template`, {
+                            ids: selection,
+                            template_id: t.id,
+                          });
+                        } catch (e) {
+                          if (
+                            !confirm(
+                              "Substituir layout e estilo dos selecionados, preservando texto e legendas?",
+                            )
+                          )
+                            return;
+                          await api(`/projects/${key}/apply-template`, {
+                            ids: selection,
+                            template_id: t.id,
+                            overwrite_confirmed: true,
+                          });
+                        }
+                        await refresh();
+                        setNotice("Template aplicado.");
+                      });
+                    }}
+                  >
+                    Aplicar a {selection.length} selecionado(s)
+                  </button>
+                </article>
+              ))}
+            </div>
+            <button onClick={() => setPage("projects")}>
+              Escolher cortes na galeria
+            </button>
+          </section>
+        ) : page === "exports" ? (
+          <section>
+            {!project ? (
+              <p>Escolha um projeto na navegação.</p>
+            ) : (
+              <>
+                <h2>{project.name}</h2>
+                {!project.exports.length && (
+                  <div className="empty-gallery">
+                    <Download size={30} />
+                    <h3>Nenhuma exportação ainda.</h3>
+                    <p>Selecione cortes na galeria ou exporte pelo editor.</p>
+                  </div>
+                )}
+                {project.exports.map((ex, i) => (
+                  <article className="panel export-entry" key={ex.job_id}>
+                    <h3>
+                      Exportação {i + 1}{" "}
+                      {ex.complete === false ? "· parcial / interrompida" : ""}
+                    </h3>
+                    <div className="download-list">
+                      {ex.files.map((f) => (
+                        <a
+                          key={f}
+                          href={`/api/projects/${key}/exports/${ex.job_id}/${encodeURIComponent(f)}`}
+                        >
+                          <Download size={14} />
+                          {f}
+                        </a>
+                      ))}
+                    </div>
+                    {ex.errors?.map((err) => (
+                      <details key={err.cut_id} className="warning">
+                        <summary>Falha no corte: {err.title}</summary>
+                        <pre>{err.error}</pre>
+                      </details>
+                    ))}
+                  </article>
+                ))}
+              </>
+            )}
+          </section>
+        ) : page === "settings" ? (
+          <section className="panel settings-content">
+            <h2>Dispositivos e dependências</h2>
+            <p className="muted">
+              Detecção não comprova aceleração. GPU só aparece validada após
+              inferência real.
+            </p>
+            <dl>
+              <dt>GPU / VRAM total e livre / driver</dt>
+              <dd>{diagnostic?.gpu}</dd>
+              <dt>Validação de transcrição NVIDIA</dt>
+              <dd>
+                {diagnostic?.hardware.cuda_validated
+                  ? `Inferência real validada · ${diagnostic.hardware.model}`
+                  : "GPU ainda não validada para transcrição"}
+              </dd>
+              <dt>{diagnostic?.hardware.cuda_validated ? "Diagnóstico anterior" : "Motivo observado"}</dt>
+              <dd>
+                {diagnostic?.hardware.cuda_error ??
+                  (diagnostic?.hardware.cuda_validated
+                    ? "Última inferência concluída sem fallback."
+                    : "Execute o teste para conferir as bibliotecas e inferência.")}
+              </dd>
+              <dt>Espaço livre</dt>
+              <dd>{diagnostic?.free_gb} GB</dd>
+              <dt>Dados locais</dt>
+              <dd>{diagnostic?.data_dir}</dd>
+            </dl>
+            <button
+              onClick={() =>
+                run(async () => setDiagnostic(await api("/diagnostics")))
+              }
+            >
+              Atualizar diagnóstico
+            </button>
+            <h3>Comparar o mesmo trecho em CPU e GPU</h3>
+            <p className="small muted">
+              Modelo tiny já instalado, primeiros 20 s da faixa de fala
+              escolhida, beam 5 e precisão float32 em ambos. Não baixa pesos.
+              Falhas de CUDA são registradas; fallback não conta como inferência
+              GPU.
+            </p>
+            <button
+              disabled={
+                !project?.meta ||
+                busy ||
+                project.audio_settings?.speech_track == null
+              }
+              onClick={() =>
+                run(async () => {
+                  await api(`/projects/${key}/benchmark`, {
+                    model: "tiny",
+                    speech_track: project!.audio_settings!.speech_track,
+                  });
+                  await refresh();
+                })
+              }
+            >
+              Executar teste real CPU / GPU no projeto
+            </button>
+            {project?.benchmark && (
+              <pre>{JSON.stringify(project.benchmark, null, 2)}</pre>
+            )}
+            <h3>Ollama</h3>
+            <p className="small muted">{diagnostic?.ollama_runtime?.length?diagnostic.ollama_runtime.map(model=>`${model.name}: ${(model.size_vram/1024**3).toFixed(2)} GiB de VRAM reportados na leitura`).join(' · '):'Nenhum modelo ativo na leitura do diagnóstico; distribuição CPU/GPU não observada. Use Atualizar diagnóstico durante a avaliação.'}</p>
+            <label>
+              Execução contextual
+              <select
+                value={ollamaDevice}
+                onChange={(e) => {
+                  setOllamaDevice(e.target.value);
+                  localStorage.setItem("leonida-ollama-device", e.target.value);
+                }}
+              >
+                <option value="auto">
+                  Automático · Ollama decide a alocação
+                </option>
+                <option value="cpu">Somente CPU</option>
+              </select>
+            </label>
+            <p className="small muted">
+              Aplicado às próximas análises. O worker de transcrição termina
+              antes do worker contextual. O aplicativo não instala drivers nem
+              modifica configurações globais.
+            </p>
+            <h3>Diagnóstico detalhado</h3>
+            <pre>{JSON.stringify(diagnostic?.tools, null, 2)}</pre>
+          </section>
+        ) : (
+          <>
+            {project ? (
+              <>
+                <section className="source-summary">
+                  {project.thumbnail ? (
+                    <img
+                      src={`/api/projects/${key}/assets/${project.thumbnail}`}
+                      alt="Quadro do vídeo original"
+                    />
+                  ) : (
+                    <span className="summary-placeholder">
+                      <Film size={30} />
+                    </span>
+                  )}
+                  <div>
+                    <div className="eyebrow">
+                      {project.source_kind === "youtube"
+                        ? "YOUTUBE · VÍDEO PUBLICADO"
+                        : "ARQUIVO LOCAL · ORIGINAL PRESERVADO"}
+                    </div>
+                    <h2>{project.name}</h2>
+                    <p>
+                      {project.meta
+                        ? `${stamp(project.meta.duration)} · ${project.meta.width} × ${project.meta.height} · ${project.meta.audio.length} faixa(s)`
+                        : project.status}
+                    </p>
+                    <small>
+                      {project.analysis_config
+                        ? `Intervalo analisado ${stamp(project.analysis_config.scope_start)} → ${stamp(project.analysis_config.scope_end)} · ${project.analysis_config.ollama_model || "Sinais de fala/áudio"} · ${project.transcription_config?.model ?? "sem transcrição"}`
+                        : "Configure a análise para encontrar momentos no conteúdo real."}
+                    </small>
+                  </div>
+                  <button
+                    disabled={!project.meta || busy}
+                    onClick={() => setPage("analysis")}
+                  >
+                    <SlidersHorizontal size={16} />
+                    {project.suggestions.length
+                      ? "Analisar novamente"
+                      : "Preparar e analisar"}
+                  </button>
+                </section>
+                {project.source_kind === "youtube" && (
+                  <p className="youtube-audio-note">
+                    O áudio disponível é o do vídeo publicado. Para usar faixas
+                    separadas, importe a gravação original.
+                  </p>
+                )}
+                <div className="gallery-title">
+                  <div>
+                    <div className="eyebrow">ESCOLHER → EDITAR → EXPORTAR</div>
+                    <h2>
+                      Seus cortes{" "}
+                      <span>
+                        {project.suggestions.length.toString().padStart(2, "0")}
+                      </span>
+                    </h2>
+                  </div>
+                  <span className="muted small">
+                    Prioridade de revisão, não previsão de viralização.
+                  </span>
+                </div>
+                <p className="analysis-note">{project.analysis_note}</p>
+                <div className="gallery-controls">
+                  <div className="filter-tabs">
+                    {[
+                      ["all", "Todos"],
+                      ["pending", "Pendentes"],
+                      ["approved", "Aprovados"],
+                      ["discarded", "Descartados"],
+                    ].map(([value, name]) => (
+                      <button
+                        key={value}
+                        className={filter === value ? "selected" : ""}
+                        onClick={() => {
+                          setFilter(value);
+                          setGalleryPage(0);
+                        }}
+                      >
+                        {name}
+                      </button>
+                    ))}
+                  </div>
+                  <label>
+                    Ordenar
+                    <select
+                      value={sort}
+                      onChange={(e) => {
+                        setSort(e.target.value);
+                        setGalleryPage(0);
+                      }}
+                    >
+                      <option value="priority">Maior prioridade</option>
+                      <option value="duration">Maior duração</option>
+                      <option value="original">Ordem no original</option>
+                    </select>
+                  </label>
+                </div>
+                <div className="batch-actions">
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={
+                        visible.length > 0 &&
+                        visible.every((c) => selection.includes(c.id))
+                      }
+                      onChange={(e) =>
+                        setSelection(
+                          e.target.checked
+                            ? [
+                                ...new Set([
+                                  ...selection,
+                                  ...visible.map((c) => c.id),
+                                ]),
+                              ]
+                            : selection.filter(
+                                (id) => !visible.some((c) => c.id === id),
+                              ),
+                        )
+                      }
+                    />{" "}
+                    Selecionar página
+                  </label>
+                  <span>{selection.length} selecionado(s)</span>
+                  <select
+                    aria-label="Template para selecionados"
+                    value={batchTemplate}
+                    onChange={(e) => setBatchTemplate(e.target.value)}
+                  >
+                    {templates.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    disabled={!selection.length || busy}
+                    onClick={() => run(applyTemplate)}
+                  >
+                    Aplicar template
+                  </button>
+                  <button
+                    className="primary"
+                    disabled={!selection.length || busy}
+                    onClick={() => setExportIds(selection)}
+                  >
+                    <Download size={15} /> Exportar lote
+                  </button>
+                </div>
+                {visible.length ? (
+                  <div className="clip-gallery">
+                    {visible.map((c) => (
+                      <ClipCard
+                        key={c.id}
+                        project={project}
+                        cut={c}
+                        selected={selection.includes(c.id)}
+                        playing={playing === c.id}
+                        onPlay={() => setPlaying(playing === c.id ? "" : c.id)}
+                        onSelect={(yes) =>
+                          setSelection(
+                            yes
+                              ? [...selection, c.id]
+                              : selection.filter((id) => id !== c.id),
+                          )
+                        }
+                        onEdit={() => editCut(c)}
+                        onApprove={() =>
+                          run(() =>
+                            review(
+                              c,
+                              c.status === "approved" ? "pending" : "approved",
+                            ),
+                          )
+                        }
+                        onDiscard={() =>
+                          run(() =>
+                            review(
+                              c,
+                              c.status === "discarded"
+                                ? "pending"
+                                : "discarded",
+                            ),
+                          )
+                        }
+                        onExport={() => setExportIds([c.id])}
+                        onFeedback={(value, note) =>
+                          run(() => feedback(c, value, note))
+                        }
+                        onTitle={(title) =>
+                          run(async () => {
+                            await api(
+                              `/projects/${key}/suggestions/${c.id}`,
+                              {
+                                title,
+                                start: c.start,
+                                end: c.end,
+                                status: c.status,
+                              },
+                              "PATCH",
+                            );
+                            await refresh();
+                          })
+                        }
+                        busy={busy}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <div className="empty-gallery">
+                    <Scissors size={35} />
+                    <h3>
+                      {project.suggestions.length
+                        ? "Nenhum corte neste filtro."
+                        : "Vamos encontrar os primeiros momentos."}
+                    </h3>
+                    <p>
+                      Transcreva e analise um intervalo representativo. Nenhum
+                      resultado é simulado.
+                    </p>
+                    <button
+                      disabled={!project.meta || busy}
+                      className="primary"
+                      onClick={() => setPage("analysis")}
+                    >
+                      Configurar análise
+                    </button>
+                  </div>
+                )}
+                <div className="pagination">
+                  <button
+                    disabled={galleryPage === 0}
+                    onClick={() => setGalleryPage(galleryPage - 1)}
+                  >
+                    <ChevronLeft size={15} /> Anterior
+                  </button>
+                  <span>
+                    Página {galleryPage + 1} de {pages}
+                  </span>
+                  <button
+                    disabled={galleryPage + 1 >= pages}
+                    onClick={() => setGalleryPage(galleryPage + 1)}
+                  >
+                    Próxima <ChevronRight size={15} />
+                  </button>
+                </div>
+              </>
+            ) : (
+              <section className="welcome panel">
+                <Scissors size={50} />
+                <h2>
+                  Menos procura.
+                  <br />
+                  Mais bons momentos.
+                </h2>
+                <p>
+                  Traga uma gravação ou um link. Revise os cortes e monte seu
+                  vertical.
+                </p>
+                <button className="primary" onClick={() => setPage("new")}>
+                  Importar o primeiro vídeo
+                </button>
+              </section>
+            )}
+          </>
+        )}
+        {currentJobs.length > 0 && (
+          <details className="job-history">
+            <summary>Tarefas do projeto ({currentJobs.length})</summary>
+            {currentJobs.map((j) => (
+              <div key={j.id}>
+                <section>
+                  <strong>{j.stage}</strong>
+                  {j.error && (
+                    <details>
+                      <summary>
+                        Não foi possível concluir esta etapa. Ver detalhes
+                        técnicos
+                      </summary>
+                      <pre>{j.error}</pre>
+                    </details>
+                  )}
+                </section>
+                {["error", "cancelled", "interrupted"].includes(j.status) && (
+                  <button
+                    disabled={busy}
+                    onClick={() =>
+                      run(async () => {
+                        await api(`/jobs/${j.id}/resume`, {});
+                        await refresh();
+                      })
+                    }
+                  >
+                    {j.kind === "youtube-download"
+                      ? "Retomar download / verificar cache"
+                      : "Reprocessar etapa"}
+                  </button>
+                )}
+              </div>
+            ))}
+          </details>
+        )}
+        <footer>
+          LEONIDA CLIP STUDIO <span>Local · versão 0.2</span>
+          <span>Importar. Analisar. Escolher. Editar. Exportar.</span>
+        </footer>
+      </main>
+      {exportModal()}
+    </div>
+  );
+}
+
+function ClipCard({
+  project,
+  cut,
+  selected,
+  playing,
+  onPlay,
+  onSelect,
+  onEdit,
+  onApprove,
+  onDiscard,
+  onExport,
+  onFeedback,
+  onTitle,
+  busy,
+}: {
+  project: Project;
+  cut: Cut;
+  selected: boolean;
+  playing: boolean;
+  onPlay: () => void;
+  onSelect: (yes: boolean) => void;
+  onEdit: () => void;
+  onApprove: () => void;
+  onDiscard: () => void;
+  onExport: () => void;
+  onFeedback: (value: string, note?: string) => void;
+  onTitle: (title: string) => void;
+  busy: boolean;
+}) {
+  const video = useRef<HTMLVideoElement>(null),
+    [at, setAt] = useState(cut.start);
+  const edit =
+    cut.edit ??
+    ({
+      version: 0,
+      layout: defaultLayout,
+      captions: [],
+      caption_style: {
+        font: "Arial",
+        size: 54,
+        color: "#FFFFFF",
+        highlight: "#39D7E8",
+        outline: 3,
+        outline_color: "#10131A",
+        background: false,
+        x: 0.5,
+        y: 0.82,
+        width: 0.8,
+        lines: 2,
+        margin: 0.05,
+        karaoke: true,
+      },
+      title_layer: {
+        enabled: false,
+        text: cut.title,
+        start: cut.start,
+        end: cut.start + 3,
+        x: 0.5,
+        y: 0.12,
+        width: 0.85,
+        size: 62,
+        color: "#FFFFFF",
+        background: true,
+      },
+    } as Edit);
+  return (
+    <article className={`gallery-card ${selected ? "selected" : ""}`}>
+      <div className="card-preview">
+        <Composition
+          project={{
+            ...project,
+            thumbnail: cut.thumbnail ?? project.thumbnail,
+          }}
+          edit={edit}
+          at={at}
+          video={playing ? video.current : null}
+        />
+        <label className="card-select">
+          <input
+            aria-label={`Selecionar corte ${cut.title}`}
+            type="checkbox"
+            checked={selected}
+            onChange={(e) => onSelect(e.target.checked)}
+          />
+        </label>
+        <span className="card-duration">
+          {(cut.end - cut.start).toFixed(1)} s
+        </span>
+        <button
+          className="card-play"
+          aria-label={`Reproduzir corte ${cut.title}`}
+          disabled={!project.preview}
+          onClick={onPlay}
+        >
+          <Play size={21} />
+          {playing ? "Parar" : "Prévia"}
+        </button>
+        {playing && (
+          <video
+            ref={video}
+            src={`/api/projects/${project.id}/files/${project.preview}`}
+            className="source-audio"
+            autoPlay
+            onLoadedMetadata={() => {
+              if (video.current) video.current.currentTime = cut.start;
+            }}
+            onTimeUpdate={(e) => {
+              setAt(e.currentTarget.currentTime);
+              if (e.currentTarget.currentTime >= cut.end) onPlay();
+            }}
+          />
+        )}
+      </div>
+      <div className="card-content">
+        <div className="card-method">
+          <span>
+            {cut.method === "ollama"
+              ? "CONTEXTO LOCAL"
+              : "SINAIS DE FALA / ÁUDIO"}
+          </span>
+          <span className="priority" title={cut.criteria}>
+            {cut.score.toFixed(0)}
+            <small>/100</small>
+          </span>
+        </div>
+        <input
+          aria-label={`Título ${cut.id}`}
+          defaultValue={cut.title}
+          key={cut.title}
+          maxLength={160}
+          disabled={busy}
+          onBlur={(e) => {
+            if (e.target.value !== cut.title) onTitle(e.target.value);
+          }}
+        />
+        <div className="card-original mono">
+          Original {stamp(cut.start)} → {stamp(cut.end)}
+        </div>
+        <p>{cut.rationale}</p>
+        <details>
+          <summary>Critérios e transcrição</summary>
+          <p>{cut.criteria}</p>
+          <blockquote>{cut.excerpt}</blockquote>
+        </details>
+        <span className={`review-status ${cut.status}`}>
+          {cut.status === "approved"
+            ? "✓ Aprovado"
+            : cut.status === "discarded"
+              ? "× Descartado"
+              : "◷ Pendente de revisão"}
+        </span>
+        <div className="feedback-actions">
+          {[
+            ["useful", ThumbsUp, "Aproveitável"],
+            ["adjust", SlidersHorizontal, "Precisa de ajuste"],
+            ["uninteresting", ThumbsDown, "Sem interesse"],
+          ].map(([value, Icon, label]) => {
+            const I = Icon as typeof ThumbsUp;
+            return (
+              <button
+                key={String(value)}
+                className={cut.feedback?.value === value ? "active" : ""}
+                title={String(label)}
+                aria-label={String(label)}
+                disabled={busy}
+                onClick={() => onFeedback(String(value))}
+              >
+                <I size={14} />
+              </button>
+            );
+          })}
+          <details>
+            <summary>Observação</summary>
+            <textarea
+              aria-label="Observação editorial"
+              defaultValue={cut.feedback?.note ?? ""}
+              onBlur={(e) =>
+                onFeedback(cut.feedback?.value ?? "none", e.target.value)
+              }
+            />
+          </details>
+        </div>
+        <div className="card-actions">
+          <button onClick={onEdit} disabled={!project.preview}>
+            Editar
+          </button>
+          <button disabled={busy} onClick={onApprove}>
+            <Check size={14} />
+            {cut.status === "approved" ? "Desaprovar" : "Aprovar"}
+          </button>
+          <button disabled={busy} onClick={onExport}>
+            <Download size={14} /> Exportar
+          </button>
+          <button
+            disabled={busy}
+            className="discard-action"
+            onClick={onDiscard}
+          >
+            {cut.status === "discarded" ? "Restaurar" : "Descartar"}
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}

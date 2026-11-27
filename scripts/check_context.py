@@ -8,6 +8,11 @@ from backend.store import DATA
 
 
 def main():
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--device", choices=("auto", "cpu"), default="auto")
+    args = parser.parse_args()
     texts = [
         "Eu achei que essa partida estava perdida. So tinha uma chance de escapar.",
         "O adversario veio correndo pelo corredor e eu fiquei escondido atras da parede.",
@@ -33,6 +38,7 @@ def main():
         scope_end=64,
         ollama_address="http://127.0.0.1:11434",
         ollama_model="llama3.2:latest",
+        ollama_device=args.device,
     )
     pool = [
         dict(
@@ -51,6 +57,7 @@ def main():
     audit = []
     report = dict(
         model=config["ollama_model"],
+        requested_device=args.device,
         controlled_transcript=True,
         simulated_provider=False,
     )

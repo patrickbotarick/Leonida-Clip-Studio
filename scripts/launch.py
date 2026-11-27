@@ -66,6 +66,11 @@ def main():
     )
     import uvicorn
 
+    if os.name == "nt":
+        import asyncio
+
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+
     uvicorn.run("backend.main:app", host="127.0.0.1", port=8765, access_log=False)
     lock.close()
 

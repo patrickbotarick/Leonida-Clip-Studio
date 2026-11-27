@@ -2,7 +2,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend.analysis import candidates, local_ollama, safe_bounds, validate_review
+from backend.analysis import (
+    candidates,
+    deduplicate,
+    local_ollama,
+    safe_bounds,
+    validate_review,
+)
 from backend.exporting import srt, video_filter
 from backend.media import validate_track
 from backend.store import get, make_job, put, recover
@@ -48,7 +54,7 @@ def test_transcription_offsets_include_words():
 
 
 def test_candidates_bounds_and_deduplication():
-    pool = candidates(segments(), [], config())
+    pool = deduplicate(candidates(segments(), [], config()), config()["count"])
     assert pool
     for cut in pool:
         assert 0 <= cut["start"] < cut["end"] <= 180

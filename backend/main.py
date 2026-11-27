@@ -83,6 +83,7 @@ def idle(project_id):
 
 
 class AnalyzeConfig(BaseModel):
+    ollama_device: str = Field(default="auto", pattern="^(auto|cpu)$")
     profile: str = Field(default="Gameplay", pattern="^(Gameplay|Comentário|Geral)$")
     minimum: float = Field(default=30, ge=2, le=600)
     target: float = Field(default=60, ge=2, le=600)
@@ -112,7 +113,7 @@ class AnalyzeConfig(BaseModel):
 class TranscribeConfig(BaseModel):
     speech_track: int
     model: str = Field(default="base", pattern="^(tiny|base|small|medium|large-v3)$")
-    device: str = Field(default="cpu", pattern="^(cpu|cuda)$")
+    device: str = Field(default="auto", pattern="^(auto|cpu|cuda)$")
     allow_download: bool = False
     scope_start: float = Field(default=0, ge=0, allow_inf_nan=False)
     scope_end: float = Field(gt=0, allow_inf_nan=False)
@@ -124,6 +125,7 @@ class TrackConfig(BaseModel):
 
 
 class ExportConfig(BaseModel):
+    use_edit: bool = True
     ids: list[str] = Field(min_length=1, max_length=20)
     output_track: int | None = None
     mode: str = Field(
@@ -146,7 +148,45 @@ def diagnostics():
             tools[name] = media.binary(name)
         except RuntimeError as exc:
             tools[name] = str(exc)
+    import json, subprocess
+
+    try:
+        gpu = (
+            subprocess.check_output(
+                [
+                    "nvidia-smi",
+                    "--query-gpu=name,memory.total,memory.free,driver_version",
+                    "--format=csv,noheader",
+                ],
+                timeout=4,
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
+            .decode()
+            .strip()
+        )
+    except Exception:
+        gpu = "NVIDIA-SMI indisponível"
+    hardware = (
+        json.loads((DATA / "hardware.json").read_text(encoding="utf-8"))
+        if (DATA / "hardware.json").exists()
+        else {"cuda_validated": False}
+    )
+    try:
+        import httpx
+
+        with httpx.Client(timeout=2, trust_env=False) as client:
+            ollama_runtime = (
+                client.get("http://127.0.0.1:11434/api/ps").json().get("models", [])
+            )
+    except Exception:
+        ollama_runtime = []
     return dict(
+        ollama_runtime=[
+            dict(name=m.get("name"), size_vram=m.get("size_vram"), size=m.get("size"))
+            for m in ollama_runtime
+        ],
+        gpu=gpu,
+        hardware=hardware,
         tools=tools,
         models=transcription.MODELS,
         model_dir=str(DATA / "models"),
@@ -217,7 +257,11 @@ async def import_video(request: Request, filename: str):
 
 @app.get("/api/projects/{key}")
 def project(key: str):
-    return get("projects", key)
+    p = get("projects", key)
+    for c in p.get("suggestions", []):
+        if "history" in c:
+            c["history"] = {k: len(v) for k, v in c["history"].items()}
+    return p
 
 
 class AudioSettings(BaseModel):
@@ -377,6 +421,10 @@ def resume(key: str):
     idle(j["project_id"])
     return make_job(j["project_id"], j["kind"], j["config"])
 
+
+from .studio import router as studio_router
+
+app.include_router(studio_router)
 
 if (ROOT / "frontend" / "dist").is_dir():
     app.mount(

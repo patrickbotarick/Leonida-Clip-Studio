@@ -15,7 +15,7 @@ if (-not (Test-Path -LiteralPath $pythonExe)) {
     if ($LASTEXITCODE -ne 0) { throw 'Nao foi possivel criar Python 3.12 local. Instale Python 3.12 por usuario ou uv.' }
 }
 if (Get-Command uv -ErrorAction SilentlyContinue) {
-    uv pip sync --python $pythonExe requirements-lock.txt
+    uv pip install --python $pythonExe -r requirements-lock.txt
 } else {
     & $pythonExe -m pip install -r requirements-lock.txt
 }

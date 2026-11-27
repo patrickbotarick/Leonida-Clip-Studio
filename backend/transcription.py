@@ -2,6 +2,7 @@ import gc
 import hashlib
 import json
 import wave
+import time
 
 from . import media
 from .store import DATA, atomic_json, progress, project_dir
@@ -50,65 +51,142 @@ def transcribe(project, config, job_id):
         ).encode()
     ).hexdigest()[:20]
     cache = project_dir(project["id"]) / f"transcript-{key}.json"
-    if cache.exists():
+    meta_cache = cache.with_suffix(".runtime.json")
+    if cache.exists() and not config.get("benchmark"):
+        project["transcription_runtime"] = (
+            json.loads(meta_cache.read_text(encoding="utf-8"))
+            if meta_cache.exists()
+            else {
+                "used": "cache legado",
+                "requested": config.get("device", "auto"),
+                "model": model_name,
+            }
+        )
+        project["transcription_runtime"]["cache"] = True
+        project["transcription_runtime"]["requested"] = config.get("device", "auto")
+        project["transcription_runtime"]["cache_note"] = (
+            "Cache reutilizado; nenhuma nova inferência. Dispositivo/precisão descrevem a execução que gerou o cache."
+        )
         return json.loads(cache.read_text(encoding="utf-8")), "cache"
     wav = media.audio(project, config["speech_track"], start, end, job_id)
     root = DATA / "models"
     progress(job_id, "Carregando modelo local; download somente se autorizado")
-    device = config.get("device", "cpu")
-    warning = ""
+    requested = config.get("device", "auto")
+    hardware = DATA / "hardware.json"
+    known = (
+        json.loads(hardware.read_text(encoding="utf-8")) if hardware.exists() else {}
+    )
+    device = (
+        "cuda"
+        if requested == "cuda" or requested == "auto" and known.get("cuda_validated")
+        else "cpu"
+    )
+    reason = (
+        "GPU ainda não validada por inferência real; automático utilizou CPU."
+        if requested == "auto" and device == "cpu"
+        else ""
+    )
+    # Resolve the model separately: missing weights/network errors are not GPU errors.
+    from faster_whisper.utils import download_model
+
     try:
-        model = WhisperModel(
+        local = download_model(
             model_name,
-            device=device,
-            compute_type="int8" if device == "cpu" else "int8_float16",
-            download_root=str(root),
+            cache_dir=str(root),
             local_files_only=not config.get("allow_download", False),
-            cpu_threads=6,
         )
-    except Exception as error:
-        if device != "cuda":
-            raise RuntimeError(
-                "Modelo indisponível. Autorize o primeiro download ou confira a conexão e o cache em data/models."
-            ) from error
-        model = WhisperModel(
-            model_name,
-            device="cpu",
-            compute_type="int8",
-            download_root=str(root),
-            local_files_only=not config.get("allow_download", False),
-            cpu_threads=6,
+    except Exception as exc:
+        raise RuntimeError(
+            "Modelo ausente ou download indisponível. Autorize o download quando necessário e confira data/models. Detalhe: "
+            + str(exc)[:250]
+        ) from exc
+    started = time.monotonic()
+    for attempt in range(2):
+        result = []
+        model = None
+        precision = (
+            config.get("precision")
+            if attempt == 0 and config.get("precision")
+            else "int8"
+            if device == "cpu"
+            else "int8_float16"
         )
-        warning = "GPU indisponível; transcrição executada em CPU int8."
-    result = []
-    try:
-        segments, _ = model.transcribe(
-            str(wav),
-            language="pt",
-            word_timestamps=True,
-            vad_filter=True,
-            vad_parameters={"min_silence_duration_ms": 600},
-            beam_size=5,
-        )
-        for segment in segments:
-            progress(
-                job_id,
-                "Transcrevendo em português",
-                round(min(99, segment.end / (end - start) * 100), 1),
+        try:
+            if device == "cuda":
+                import os, ctypes
+                from .hardware import prepare_cuda
+
+                prepare_cuda()
+                if os.name == "nt":
+                    # Fail in Python before native CUDA code can abort on a missing DLL.
+                    ctypes.WinDLL("cublas64_12.dll")
+                    ctypes.WinDLL("cudnn64_9.dll")
+            model = WhisperModel(
+                local, device=device, compute_type=precision, cpu_threads=6
             )
-            result.append(shifted_segment(segment, start, len(result)))
-    except RuntimeError:
-        if device == "cuda":
+            segments, _ = model.transcribe(
+                str(wav),
+                language="pt",
+                word_timestamps=True,
+                vad_filter=True,
+                vad_parameters={"min_silence_duration_ms": 600},
+                beam_size=5,
+            )
+            for segment in segments:
+                progress(
+                    job_id,
+                    "Transcrevendo em português",
+                    round(min(99, segment.end / (end - start) * 100), 1),
+                )
+                result.append(shifted_segment(segment, start, len(result)))
+            if device == "cuda":
+                if not result:
+                    raise RuntimeError(
+                        "Trecho sem segmentos de fala: inferência GPU não comprovada. Teste outro trecho com fala."
+                    )
+                known.update(
+                    cuda_validated=True,
+                    model=model_name,
+                    precision=precision,
+                    tested_at=time.time(),
+                )
+                if known.get("cuda_error"):
+                    known["previous_cuda_error"] = known.pop("cuda_error")
+                atomic_json(hardware, known)
+            break
+        except InterruptedError:
+            raise
+        except Exception as exc:
+            if device != "cuda":
+                raise RuntimeError(
+                    "Falha na inferência em CPU: " + str(exc)[:500]
+                ) from exc
+            reason = (
+                "Falha de CUDA durante carregamento/iteração: "
+                + str(exc)[:400]
+                + ". Reprocessado em CPU int8."
+            )
+            known.update(
+                cuda_validated=False, cuda_error=str(exc)[:500], tested_at=time.time()
+            )
+            atomic_json(hardware, known)
+            device = "cpu"
+            progress(job_id, "Fallback explícito: reprocessando em CPU")
+        finally:
             del model
             gc.collect()
-            return transcribe(project, {**config, "device": "cpu"}, job_id)
-        raise
-    finally:
-        if "model" in locals():
-            del model
-        gc.collect()
+    project["transcription_runtime"] = dict(
+        requested=requested,
+        used=device,
+        precision=precision,
+        model=model_name,
+        fallback_reason=reason,
+        seconds=round(time.monotonic() - started, 3),
+        cache=False,
+    )
     atomic_json(cache, result)
-    return result, warning
+    atomic_json(meta_cache, project["transcription_runtime"])
+    return result, reason or f"Transcrição concluída: {device} / {precision}."
 
 
 def energy(path, offset):
