@@ -2,6 +2,7 @@ import csv
 import json
 import math
 import traceback
+import time
 from pathlib import Path
 
 from . import media, editing, rendering
@@ -61,6 +62,7 @@ def export(project, config, job_id):
     folder = project_dir(project["id"]) / "exports" / job_id
     folder.mkdir(parents=True, exist_ok=True)
     result = dict(
+        created=time.time(),
         job_id=job_id,
         files=[],
         cuts=[],

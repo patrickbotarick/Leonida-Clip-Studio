@@ -252,6 +252,51 @@ def validate_review(review, pool, segments, config, duration):
     }
 
 
+class ContextFailure(ValueError):
+    def __init__(self, kind, message, detail=""):
+        super().__init__(message)
+        self.kind, self.detail = kind, detail
+
+
+def context_failure(exc):
+    import time
+
+    if isinstance(exc, ContextFailure):
+        kind, message, detail = exc.kind, str(exc), exc.detail
+    elif isinstance(exc, (httpx.TimeoutException, TimeoutError)):
+        kind, message, detail = (
+            "timeout",
+            "Ollama excedeu o tempo de resposta. Os cortes anteriores foram preservados.",
+            str(exc),
+        )
+    elif isinstance(exc, (httpx.NetworkError, ConnectionError)):
+        kind, message, detail = (
+            "unavailable",
+            "Serviço Ollama local indisponível; não foi possível conectar.",
+            str(exc),
+        )
+    elif isinstance(exc, httpx.HTTPStatusError):
+        kind = (
+            "model_missing"
+            if exc.response.status_code == 404
+            and "/api/generate" in str(exc.request.url)
+            else "invalid_response"
+        )
+        message = (
+            "Modelo não encontrado no Ollama."
+            if kind == "model_missing"
+            else "O serviço Ollama retornou uma falha HTTP."
+        )
+        detail = f"HTTP {exc.response.status_code}: " + exc.response.text[:1000]
+    else:
+        kind, message, detail = (
+            "invalid_response",
+            "A resposta do Ollama não pôde ser interpretada como avaliação válida.",
+            f"{type(exc).__name__}: {exc}",
+        )
+    return dict(kind=kind, message=message, detail=detail[:1500], at=time.time())
+
+
 def contextualize(pool, segments, config, job_id=None, audit=None):
     from .store import progress
 
@@ -260,8 +305,13 @@ def contextualize(pool, segments, config, job_id=None, audit=None):
         config.get("ollama_model", ""),
     )
     if model not in available_models(address):
-        raise ValueError("Modelo local escolhido não está instalado no Ollama")
+        raise ContextFailure(
+            "model_missing",
+            "Modelo local escolhido não está instalado no Ollama",
+            model,
+        )
     reviews = []
+    rejected = []
     for offset in range(0, len(pool), 3):
         if job_id:
             progress(job_id, f"Avaliando contexto · lote {offset // 3 + 1}")
@@ -357,7 +407,14 @@ def contextualize(pool, segments, config, job_id=None, audit=None):
                     )
                 )
             except (ValueError, TypeError, AttributeError) as exc:
+                rejected.append(str(exc))
                 if audit is not None:
                     audit[-1]["rejections"].append(str(exc))
                 continue
+    if rejected and not reviews:
+        raise ContextFailure(
+            "validation_rejected",
+            "As recomendações foram rejeitadas pela validação de IDs, evidências ou limites.",
+            "; ".join(rejected[:5]),
+        )
     return deduplicate(reviews, config["count"])

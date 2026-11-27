@@ -88,6 +88,8 @@ def execute(job_id):
         if cache_path.exists():
             cached = json.loads(cache_path.read_text(encoding="utf-8"))
             project.update(
+                analysis_pool=cached.get("pool", cached["suggestions"]),
+                analysis_diagnostic=cached.get("diagnostic"),
                 suggestions=editing.merge_suggestions(project, cached["suggestions"]),
                 analysis_note=cached["note"] + " Resultado reutilizado do cache.",
                 analysis_config=config,
@@ -114,6 +116,8 @@ def execute(job_id):
             if s["start"] >= config["scope_start"] and s["end"] <= config["scope_end"]
         ]
         pool = analysis.candidates(segments, levels, config)
+        project["analysis_pool"] = pool
+        project["analysis_diagnostic"] = None
         project["analysis_note"] = (
             "Seleção básica por sinais de fala/áudio. Avaliação contextual desativada ou indisponível."
         )
@@ -130,15 +134,26 @@ def execute(job_id):
                     project["analysis_note"] = (
                         "Avaliação contextual local concluída. Respostas sem evidência ou limites válidos foram rejeitadas. Trechos sem fala, quando presentes, permanecem identificados como seleção por áudio."
                     )
+                    project["analysis_diagnostic"] = dict(
+                        kind="success",
+                        message=f"Avaliação contextual concluída: {len(reviewed)} recomendação(ões).",
+                        detail="",
+                        model=config["ollama_model"],
+                    )
                 else:
                     project["analysis_note"] = (
                         "Sem fala disponível para avaliação contextual; mantendo candidatos básicos por sinais de áudio."
                     )
             except InterruptedError:
                 raise
-            except Exception:
+            except Exception as exc:
+                project["analysis_diagnostic"] = {
+                    **analysis.context_failure(exc),
+                    "model": config.get("ollama_model"),
+                }
                 project["analysis_note"] = (
-                    "Ollama indisponível ou resposta inválida; exibindo seleção básica por sinais de fala/áudio."
+                    project["analysis_diagnostic"]["message"]
+                    + " Exibindo seleção por sinais de fala/áudio."
                 )
         if not suggestions:
             project["analysis_note"] += (
@@ -149,8 +164,63 @@ def execute(job_id):
         # Do not cache a temporary Ollama failure as a successful contextual run.
         if not config.get("ollama_model") or "concluída" in project["analysis_note"]:
             atomic_json(
-                cache_path, dict(suggestions=suggestions, note=project["analysis_note"])
+                cache_path,
+                dict(
+                    suggestions=suggestions,
+                    note=project["analysis_note"],
+                    pool=pool,
+                    diagnostic=project.get("analysis_diagnostic"),
+                ),
             )
+    elif kind == "contextual":
+        pool = project.get("analysis_pool") or project.get("suggestions", [])
+        fields = (
+            "id",
+            "start",
+            "end",
+            "title",
+            "score",
+            "segment_ids",
+            "excerpt",
+            "method",
+            "rationale",
+            "criteria",
+        )
+        pool = [{k: c[k] for k in fields if k in c} for c in pool]
+        spoken = [c for c in pool if c.get("segment_ids")]
+        if not spoken:
+            raise ValueError(
+                "Sem candidatos existentes com evidência de fala. Gere candidatos antes de avaliar o contexto."
+            )
+        try:
+            reviewed = analysis.contextualize(
+                spoken, project.get("segments", []), config, job_id
+            )
+            project["suggestions"] = editing.merge_suggestions(
+                project,
+                analysis.deduplicate(
+                    reviewed + [c for c in pool if not c.get("segment_ids")],
+                    config["count"],
+                ),
+            )
+            project["analysis_diagnostic"] = dict(
+                kind="success",
+                message=f"Avaliação contextual concluída: {len(reviewed)} recomendação(ões).",
+                detail="",
+                model=config["ollama_model"],
+            )
+        except InterruptedError:
+            raise
+        except Exception as exc:
+            project["analysis_diagnostic"] = {
+                **analysis.context_failure(exc),
+                "model": config["ollama_model"],
+            }
+        project["analysis_config"] = config
+        project["analysis_note"] = (
+            project["analysis_diagnostic"]["message"]
+            + " Transcrição e cortes revisados preservados."
+        )
     elif kind == "validate-export":
         result = exporting.validate_legacy(project, config["export_id"], job_id)
         job = get("jobs", job_id)
@@ -275,6 +345,15 @@ def execute(job_id):
     progress(job_id, "Salvando resultados")
     put("projects", project)
     job = get("jobs", job_id)
+    if kind == "contextual" and project["analysis_diagnostic"]["kind"] != "success":
+        job.update(
+            status="error",
+            stage="Avaliação contextual não concluída",
+            error=project["analysis_diagnostic"]["message"],
+            progress=None,
+        )
+        put("jobs", job)
+        return
     job.update(
         status="done",
         stage="Pronto para revisão" if kind == "analyze" else "Concluída",

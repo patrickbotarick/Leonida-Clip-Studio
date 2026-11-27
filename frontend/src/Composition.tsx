@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import { CaptionStyle, clamp, Edit, frames, Layout, Project } from "./domain";
+import { textRect, Rect } from "./interaction";
 import { useProjectFont } from "./MediaTools";
 
 function projected(
@@ -66,8 +67,7 @@ function textLayer(
   progress = 0,
 ) {
   const half = Math.min(style.width / 2, 0.5 - style.margin),
-    x = clamp(style.x, style.margin + half, 1 - style.margin - half) * 1080,
-    y = clamp(style.y, style.margin + 0.05, 1 - style.margin - 0.05) * 1920;
+    x = clamp(style.x, style.margin + half, 1 - style.margin - half) * 1080;
   const columns = Math.max(5, Math.floor((1080 * style.width) / style.size));
   const lines: string[] = [];
   for (const paragraph of text.split("\n")) {
@@ -99,7 +99,11 @@ function textLayer(
         Math.floor(progress * Math.ceil(lines.length / style.lines)),
       );
   const shown = lines.slice(group * style.lines, (group + 1) * style.lines);
-  const lh = style.size * 1.2;
+  const lh = style.size * 1.2,
+    halfHeight = Math.min(0.45, (shown.length * lh) / 2 / 1920),
+    y =
+      clamp(style.y, style.margin + halfHeight, 1 - style.margin - halfHeight) *
+      1920;
   shown.forEach((line, i) => {
     const at = y + (i - (shown.length - 1) / 2) * lh,
       w = ctx.measureText(line).width;
@@ -277,14 +281,33 @@ export function Composition({
       aria-label="Composição vertical aproximada"
       onClick={(e) => {
         const r = e.currentTarget.getBoundingClientRect(),
+          x = (e.clientX - r.left) / r.width,
           y = (e.clientY - r.top) / r.height;
+        const inside = (box: Rect) =>
+          x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h;
+        const t = edit.title_layer,
+          extra = edit.extra_video;
         onSelect?.(
-          Math.abs(y - edit.caption_style.y) < 0.12
-            ? "Legendas"
-            : edit.title_layer.enabled &&
-                Math.abs(y - edit.title_layer.y) < 0.13
-              ? "Título"
-              : "Enquadramento",
+          t.enabled &&
+            t.start <= at &&
+            at < t.end &&
+            inside(textRect(t, edit.caption_style.margin, 3))
+            ? "Título"
+            : edit.captions.some((b) => b.start <= at && at < b.end) &&
+                inside(
+                  textRect(
+                    edit.caption_style,
+                    edit.caption_style.margin,
+                    edit.caption_style.lines,
+                  ),
+                )
+              ? "Legendas"
+              : extra &&
+                  at - cutStart >= extra.clip_start &&
+                  at - cutStart < extra.clip_start + extra.duration &&
+                  inside(extra)
+                ? "Vídeo adicional"
+                : "Enquadramento",
         );
       }}
     />

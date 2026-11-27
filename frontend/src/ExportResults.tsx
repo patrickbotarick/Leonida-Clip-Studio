@@ -1,12 +1,14 @@
 import React, { useState } from "react";
-import { api, Project, stamp } from "./domain";
+import { api, Project, stamp, Job } from "./domain";
 
 export function ExportResults({
   project,
   refresh,
+  jobs = [],
 }: {
   project: Project;
   refresh: () => void;
+  jobs?: Job[];
 }) {
   const [message, setMessage] = useState("");
   return (
@@ -40,14 +42,26 @@ export function ExportResults({
           running: "Em processamento",
         };
         const base = `/api/projects/${project.id}/exports/${ex.job_id}/`;
+        const created =
+          ex.created ?? jobs.find((j) => j.id === ex.job_id)?.created;
+        const title = cuts[0]?.title ?? ex.errors?.[0]?.title ?? project.name;
         return (
           <article className="panel export-entry" key={ex.job_id}>
             <h3>
+              {title} ·{" "}
               {legacy
                 ? "Exportação antiga · validação pendente"
                 : names[outcome]}
             </h3>
-            <small>Tentativa {ex.job_id}</small>
+            <time>
+              {created
+                ? new Date(created * 1000).toLocaleString("pt-BR")
+                : "Data anterior não registrada"}
+            </time>
+            <details className="export-technical">
+              <summary>Detalhes técnicos</summary>
+              <code>Tentativa {ex.job_id}</code>
+            </details>
             {legacy && (
               <button
                 onClick={async () => {
@@ -84,6 +98,23 @@ export function ExportResults({
                   {stamp(c.duration)} · {c.width} × {c.height}
                 </p>
                 <div className="download-list">
+                  <button
+                    onClick={(ev) => {
+                      const v = ev.currentTarget
+                        .closest("section")
+                        ?.querySelector("video");
+                      document
+                        .querySelectorAll<HTMLVideoElement>(
+                          ".export-result video",
+                        )
+                        .forEach((other) => {
+                          if (other !== v) other.pause();
+                        });
+                      void v?.play().catch((e) => setMessage(e.message));
+                    }}
+                  >
+                    Reproduzir
+                  </button>
                   <a href={base + c.mp4} download>
                     Baixar MP4
                   </a>

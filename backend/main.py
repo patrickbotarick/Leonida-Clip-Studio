@@ -200,11 +200,12 @@ def diagnostics():
 def ollama(address: str = "http://127.0.0.1:11434"):
     try:
         return dict(available=True, models=analysis.available_models(address))
-    except Exception:
+    except Exception as exc:
         return dict(
             available=False,
             models=[],
-            message="Ollama local indisponível. A seleção básica continua disponível.",
+            message=analysis.context_failure(exc)["message"],
+            diagnostic=analysis.context_failure(exc),
         )
 
 

@@ -1,4 +1,29 @@
-# Estado de desenvolvimento — 0.3 — 27/11/2026
+# Estado de desenvolvimento — 0.4 — 27/11/2026
+
+## Entrega 0.4
+
+Implementação de manipulação direta integrada ao modelo de edição 0.3: timeline,
+canvas, painéis contextuais, notificações e galeria. Não há migração destrutiva de dados.
+Backup local antes da intervenção: `data/backups/before-ux-20261127-151631.sqlite3`.
+Os nove projetos anteriores fora da mídia sintética de teste foram comparados ao
+backup e permanecem idênticos. O teste contextual usa uma cópia identificada da mídia
+sintética; a transcrição e os cortes originais não foram alterados.
+
+Build/typecheck, 10 testes Node e 87 testes Python passaram; Ruff (erros F) e
+`git diff --check` conferidos. Os testes da correção N/A, render, validação de MP4,
+mistura, fontes, histórico, persistência e resultados parciais continuam passando.
+
+Validação manual no Chrome: editor em 1920×1080, 1366×768 e 900×768; gestos/teclado,
+falha real de autosave com recuperação, descarte/desfazer, diálogo de exportação,
+modelo ausente sem retranscrição e render/download reais. A auditoria detalha quais
+verificações foram feitas pela interface e quais são testes automatizados.
+
+A prévia do navegador continua aproximada (tipografia/quebras); render FFmpeg/libass
+é a referência. Não se mediu melhoria da qualidade editorial, nem houve nova inferência
+bem-sucedida de LLM nesta etapa. Não foram baixados modelos nem fontes privadas.
+
+## Histórico 0.3
+
 
 ## Correção confirmada no projeto real
 

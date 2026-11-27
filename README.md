@@ -1,8 +1,49 @@
 # Leonida Clip Studio
 
 Aplicativo local: **Importar → Analisar → Escolher cortes → Editar → Exportar**.
-A versão 0.3 evolui o protótipo, preservando projetos, originais e exportações.
+A versão 0.4 evolui o protótipo, preservando projetos, originais e exportações.
 Interface PT-BR para gameplay e comentários do canal Código Leonida.
+
+## Novidades 0.4 — edição visual
+
+O editor ocupa a janela: cabeçalho, ferramentas, canvas, propriedades e timeline
+redimensionável. A página não precisa rolar; listas e propriedades rolam por dentro.
+Use **Recolher propriedades** em janelas estreitas e arraste a divisória da timeline.
+
+- Clique na régua ou arraste o cursor. O tempo principal começa em zero no clipe;
+  o tempo do original aparece ao lado. **Ajustar no original** revela contexto antes/depois
+  para ampliar o corte. Zoom e rolagem horizontal mantêm a escala de tempo.
+- Apare o vídeo principal pelas bordas. Arraste música/vídeo adicional para mudar
+  sua entrada no clipe; as bordas alteram trecho/duração e respeitam a fonte.
+  Os losangos da música ajustam os fades. Não há waveform fictícia.
+- Selecione legendas na timeline. Em **Texto**, edite somente o bloco selecionado,
+  busque/substitua, divida, una ou remova. **Estilo** reúne aparência e fonte.
+  Alterações de texto/tempo invalidam o alinhamento por palavra correspondente.
+- No canvas, selecione e arraste título, legenda ou vídeo adicional; use a alça
+  para redimensionar. A composição em preenchimento permite arrastar a imagem.
+  A geometria é salva no documento usado pelo render. Guias são opcionais.
+- Teclado: Enter seleciona blocos; ←/→ move/apara em 0,1 s, Shift em 1 s.
+  Na régua, Home/End navegam para os limites; no canvas as setas movem a seleção.
+  A divisória aceita ↑/↓. Campos de texto mantêm seus atalhos de digitação.
+
+Propriedades precisas continuam disponíveis: ponto inicial no arquivo adicional,
+entrada no clipe, duração, repetição, fades, enquadramento, regiões e fontes.
+Volumes aparecem em porcentagem, com mute e restauração. Cada arraste é salvo
+como um gesto, sem autosave por movimento. O cabeçalho mostra salvamento/falha;
+**Tentar novamente** preserva o rascunho após falha de conexão.
+
+Galeria com detalhes recolhíveis, ações secundárias em ⋯ e barra em lote somente
+quando há seleção. As notificações são centralizadas (até três, deduplicadas):
+confirmações breves, **Desfazer** descarte e **Ver resultado** da exportação.
+Erros e tarefas continuam acessíveis no contexto. Resultados mostram título, data,
+estado e metadados; IDs ficam nos detalhes. MP4, SRT e tentativas anteriores permanecem.
+
+**Método e avaliação contextual** informa a causa de falha e permite reavaliar os
+candidatos existentes sem transcrever novamente. Modelo configurado não significa
+contexto executado. A identidade usa a imagem enviada e uma versão SVG simplificada
+para favicon, cabeçalho e carregamento, inspecionada em 16/32 px.
+
+Auditoria, evidências e limites: [docs/UX_AUDIT.md](docs/UX_AUDIT.md).
 
 ## Novidades 0.3 — exportação recuperada e edição básica
 

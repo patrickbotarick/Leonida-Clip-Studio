@@ -13,6 +13,35 @@ from .store import all_rows, get, identifier, make_job, project_dir, put
 router = APIRouter(prefix="/api")
 
 
+class ContextRetry(BaseModel):
+    model: str | None = Field(default=None, max_length=150)
+    device: str = Field(default="auto", pattern="^(auto|cpu)$")
+
+
+@router.post("/projects/{key}/contextual")
+def retry_context(key: str, data: ContextRetry):
+    idle(key)
+    p = get("projects", key)
+    config = dict(p.get("analysis_config") or {})
+    if not config or not p.get("segments"):
+        raise ValueError(
+            "Este projeto ainda não tem transcrição e configuração de análise salvas."
+        )
+    if not any(
+        c.get("segment_ids") for c in p.get("analysis_pool") or p.get("suggestions", [])
+    ):
+        raise ValueError("Nenhum candidato com evidência de fala disponível.")
+    config.update(
+        ollama_model=data.model or config.get("ollama_model", ""),
+        ollama_device=data.device,
+    )
+    if not config["ollama_model"]:
+        raise ValueError(
+            "Escolha um modelo instalado no Ollama para reavaliar os candidatos."
+        )
+    return make_job(key, "contextual", config)
+
+
 @router.get("/projects/{key}/fonts")
 def fonts(key: str):
     return [

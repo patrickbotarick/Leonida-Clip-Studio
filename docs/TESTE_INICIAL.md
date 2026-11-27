@@ -1,5 +1,36 @@
 # Primeiro teste com seu vídeo
 
+## Fluxo 0.4: timeline e recuperação
+
+1. Abra um projeto existente, filtre a galeria e entre em Editar. Confira título,
+   legendas, música, fonte e camada já salvos. Volte e confira filtro/página/posição.
+2. Em 1920×1080, 1366×768 e janela estreita, confirme cabeçalho e timeline acessíveis.
+   Recolha propriedades; redimensione a timeline pela divisória (também ↑/↓).
+3. Clique na régua, arraste o cursor, amplie o zoom e role horizontalmente. Apare
+   uma borda do vídeo em **Ajustar no original**. Confira clipe relativo e original.
+4. Arraste música/camada, apare bordas e ajuste os fades pelos losangos. Veja nos
+   detalhes o início na fonte e no clipe. Tente ultrapassar limites da fonte.
+5. Após Salvo, mova um bloco com um único arraste e use Desfazer uma vez: deve
+   restaurar todo o gesto. Refaça. Durante o arraste não deve haver autosave por ponto.
+6. Selecione legenda; digite espaços e setas no texto sem iniciar reprodução.
+   Teste bordas, buscar/substituir, dividir, unir e remover. Confira SRT e invalidação
+   do destaque por palavra. Em Estilo, ajuste a fonte e a geometria no canvas.
+7. Descarte um corte no menu ⋯ e use Desfazer na snackbar. O corte deve voltar com
+   as revisões preservadas. Autosave comum não deve gerar uma sequência de toasts.
+8. Em ambiente de teste, interrompa somente o servidor local sem tarefas ativas,
+   edite um valor e confira Falha ao salvar. Reinicie, use Tentar novamente e confirme
+   Salvo sem perda do valor. Não recarregue a aba durante a falha.
+9. Exporte, aguarde o progresso e use Ver resultado. Reproduza, baixe o MP4 e confira
+   duração/resolução/áudio. Falhas parciais devem manter os resultados bons e oferecer
+   nova tentativa somente dos erros. Não apague exportações anteriores.
+10. Abra o diagnóstico contextual e reavalie candidatos existentes. Serviço ausente,
+    modelo ausente, timeout, JSON inválido e rejeição de evidências são estados distintos.
+    Esse comando não deve criar uma tarefa de transcrição.
+
+Registro efetivamente executado nesta entrega e limites: [UX_AUDIT.md](UX_AUDIT.md).
+Os passos acima são também o roteiro de regressão para seus próximos vídeos.
+
+
 ## Fluxo 0.3: MP4, áudio, camada e fontes
 
 1. Reabra o corte que falhou e exporte novamente. Em Exportados, espere **Pronto

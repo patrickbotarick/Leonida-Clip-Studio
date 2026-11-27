@@ -32,6 +32,8 @@ import { ExportResults } from "./ExportResults";
 import { Editor } from "./Editor";
 import { Composition } from "./Composition";
 import { LegacyStudio } from "./LegacyStudio";
+import { useNotifications } from "./Notifications";
+import { ContextStatus } from "./ContextStatus";
 import { PreviewMixer } from "./MediaTools";
 
 type Diagnostic = {
@@ -43,6 +45,14 @@ type Diagnostic = {
   tools: Record<string, string>;
 };
 export function Studio() {
+  const { notify } = useNotifications();
+  const setNotice = (message: string) => {
+    if (message) notify(message);
+  };
+  const knownJobs = useRef(new Map<string, string>()),
+    jobsReady = useRef(false),
+    editorRef = useRef(""),
+    editorSave = useRef<(() => Promise<boolean>) | null>(null);
   const [projects, setProjects] = useState<
       Pick<Project, "id" | "name" | "status" | "meta">[]
     >([]),
@@ -52,7 +62,7 @@ export function Studio() {
     [jobs, setJobs] = useState<Job[]>([]),
     [templates, setTemplates] = useState<Template[]>([]),
     [error, setError] = useState(""),
-    [notice, setNotice] = useState(""),
+    [connectionError, setConnectionError] = useState(""),
     [upload, setUpload] = useState<number | null>(null),
     [editor, setEditor] = useState(""),
     [collapsed, setCollapsed] = useState(false);
@@ -82,6 +92,70 @@ export function Studio() {
     keyRef = useRef(key),
     outputFor = useRef("");
   keyRef.current = key;
+  editorRef.current = editor;
+  const exportDialog = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!exportIds.length || !project) return;
+    const previous = document.activeElement as HTMLElement | null;
+    exportDialog.current?.querySelector<HTMLElement>("select,button")?.focus();
+    return () => {
+      if (previous?.isConnected) previous.focus();
+    };
+  }, [exportIds.length, !!project]);
+  async function openResults(projectId: string) {
+    if (
+      editorRef.current &&
+      editorSave.current &&
+      !(await editorSave.current())
+    )
+      return false;
+    setEditor("");
+    setKey(projectId);
+    setPage("exports");
+    return true;
+  }
+  useEffect(() => {
+    if (!jobsReady.current) {
+      jobs.forEach((j) => knownJobs.current.set(j.id, j.status));
+      if (jobs.length) jobsReady.current = true;
+      return;
+    }
+    for (const j of jobs) {
+      const previous = knownJobs.current.get(j.id);
+      knownJobs.current.set(j.id, j.status);
+      if (
+        previous === j.status ||
+        !["done", "error", "partial", "cancelled"].includes(j.status) ||
+        ![
+          "export",
+          "analyze",
+          "contextual",
+          "transcribe",
+          "youtube-download",
+        ].includes(j.kind)
+      )
+        continue;
+      const message =
+        j.kind === "export"
+          ? j.status === "done"
+            ? "Exportação concluída"
+            : j.status === "partial"
+              ? "Exportação parcial"
+              : j.status === "cancelled"
+                ? "Exportação cancelada"
+                : "Falha na exportação"
+          : j.kind === "contextual"
+            ? "Avaliação contextual encerrada. Consulte o diagnóstico."
+            : j.stage;
+      notify(message, {
+        key: `job:${j.id}:${j.status}`,
+        actionLabel: j.kind === "export" ? "Ver resultado" : undefined,
+        action:
+          j.kind === "export" ? () => openResults(j.project_id) : undefined,
+        duration: j.kind === "export" ? 0 : 4500,
+      });
+    }
+  }, [jobs]);
   const busy = jobs.some(
       (j) => j.project_id === key && ["queued", "running"].includes(j.status),
     ),
@@ -91,6 +165,7 @@ export function Studio() {
       api<typeof projects>("/projects"),
       api<Job[]>("/jobs"),
     ]);
+    setConnectionError("");
     setProjects(list);
     setJobs(tasks);
     if (keyRef.current) {
@@ -125,7 +200,7 @@ export function Studio() {
       .then(setDiagnostic)
       .catch((e) => setError(e.message));
     const timer = setInterval(() => {
-      void refresh().catch((e) => setError(e.message));
+      void refresh().catch((e) => setConnectionError(e.message));
     }, 1800);
     return () => clearInterval(timer);
   }, []);
@@ -136,7 +211,7 @@ export function Studio() {
     setEditor("");
     setGalleryPage(0);
     localStorage.setItem("leonida-project", key);
-    if (key) void refresh().catch((e) => setError(e.message));
+    if (key) void refresh().catch((e) => setConnectionError(e.message));
   }, [key]);
   useEffect(() => {
     if (
@@ -213,6 +288,30 @@ export function Studio() {
       "PATCH",
     );
     await refresh();
+    if (status === "discarded") {
+      const pid = key;
+      notify("Corte descartado", {
+        key: `discard:${pid}:${c.id}`,
+        actionLabel: "Desfazer",
+        action: async () => {
+          const current = await api<{ cut: Cut }>(
+            `/projects/${pid}/clips/${c.id}`,
+          );
+          await api(
+            `/projects/${pid}/suggestions/${c.id}`,
+            {
+              title: current.cut.title,
+              start: current.cut.start,
+              end: current.cut.end,
+              status: c.status,
+            },
+            "PATCH",
+          );
+          await refresh();
+          notify("Descarte desfeito.");
+        },
+      });
+    }
   }
   async function feedback(
     c: Cut,
@@ -309,7 +408,13 @@ export function Studio() {
       <>
         {upload !== null && (
           <div className="processing">
-            <LoaderCircle className="spin" size={17} />
+            <img
+              className="brand-loading"
+              src="/brand/leonida-icon.svg"
+              alt="Processando"
+              width="22"
+              height="22"
+            />
             <span>
               Importando arquivo · {upload}%
               <progress value={upload} max={100} />
@@ -319,7 +424,13 @@ export function Studio() {
         )}
         {active.map((j) => (
           <div key={j.id} className="processing">
-            <LoaderCircle className="spin" size={17} />
+            <img
+              className="brand-loading"
+              src="/brand/leonida-icon.svg"
+              alt="Processando"
+              width="22"
+              height="22"
+            />
             <div>
               <strong>
                 {projects.find((p) => p.id === j.project_id)?.name ?? "Projeto"}
@@ -367,6 +478,9 @@ export function Studio() {
           }}
           onRefresh={() => void refresh()}
           onExport={askExport}
+          registerSave={(fn) => {
+            editorSave.current = fn;
+          }}
           onTemplate={loadTemplates}
         />
         {exportModal()}
@@ -381,12 +495,35 @@ export function Studio() {
     return (
       <div className="modal-backdrop">
         <section
+          ref={exportDialog}
           className="export-modal"
           role="dialog"
           aria-modal="true"
           aria-label="Confirmar exportação"
+          onKeyDown={(ev) => {
+            if (ev.key === "Escape") {
+              ev.stopPropagation();
+              setExportIds([]);
+            }
+            if (ev.key !== "Tab") return;
+            const controls = Array.from(
+              ev.currentTarget.querySelectorAll<HTMLElement>(
+                "button:not(:disabled),input,select,a[href]",
+              ),
+            );
+            const first = controls[0],
+              last = controls[controls.length - 1];
+            if (ev.shiftKey && document.activeElement === first) {
+              ev.preventDefault();
+              last?.focus();
+            } else if (!ev.shiftKey && document.activeElement === last) {
+              ev.preventDefault();
+              first?.focus();
+            }
+          }}
         >
           <h2>Exportar {exportIds.length} corte(s)</h2>
+          {error && <p role="alert">{error}</p>}
           <p>Usaremos os layouts e as legendas salvos de cada corte.</p>
           <label>
             Formato
@@ -464,7 +601,12 @@ export function Studio() {
           }}
         >
           <span>
-            <Scissors size={23} />
+            <img
+              src="/brand/leonida-mark.png"
+              alt="Código Leonida"
+              width="36"
+              height="36"
+            />
           </span>
           <div>
             Leonida<small>CLIP STUDIO</small>
@@ -581,16 +723,19 @@ export function Studio() {
             e.target.value = "";
           }}
         />
+        {connectionError && (
+          <div className="alert error" role="alert">
+            Conexão interrompida. Tentando reconectar…{" "}
+            <details>
+              <summary>Detalhes técnicos</summary>
+              {connectionError}
+            </details>
+          </div>
+        )}
         {error && (
           <div className="alert error" role="alert">
             {error}
             <button onClick={() => setError("")}>Fechar</button>
-          </div>
-        )}
-        {notice && (
-          <div className="notice" role="status">
-            {notice}
-            <button onClick={() => setNotice("")}>×</button>
           </div>
         )}
         {taskList()}
@@ -831,7 +976,7 @@ export function Studio() {
           </section>
         ) : page === "exports" ? (
           project ? (
-            <ExportResults project={project} refresh={refresh} />
+            <ExportResults project={project} refresh={refresh} jobs={jobs} />
           ) : (
             <p>Escolha um projeto.</p>
           )
@@ -965,7 +1110,7 @@ export function Studio() {
                     </p>
                     <small>
                       {project.analysis_config
-                        ? `Intervalo analisado ${stamp(project.analysis_config.scope_start)} → ${stamp(project.analysis_config.scope_end)} · ${project.analysis_config.ollama_model || "Sinais de fala/áudio"} · ${project.transcription_config?.model ?? "sem transcrição"}`
+                        ? `Intervalo analisado ${stamp(project.analysis_config.scope_start)} → ${stamp(project.analysis_config.scope_end)} · ${project.suggestions.some((c) => c.method === "ollama") ? (project.suggestions.some((c) => c.method === "signals") ? "Método misto: contexto e sinais" : "Avaliação contextual") : "Sinais de fala/áudio"} · ${project.transcription_config?.model ?? "sem transcrição"}`
                         : "Configure a análise para encontrar momentos no conteúdo real."}
                     </small>
                   </div>
@@ -999,7 +1144,12 @@ export function Studio() {
                     Prioridade de revisão, não previsão de viralização.
                   </span>
                 </div>
-                <p className="analysis-note">{project.analysis_note}</p>
+                <ContextStatus
+                  key={key}
+                  project={project}
+                  busy={busy}
+                  refresh={() => void refresh()}
+                />
                 <div className="gallery-controls">
                   <div className="filter-tabs">
                     {[
@@ -1035,57 +1185,59 @@ export function Studio() {
                     </select>
                   </label>
                 </div>
-                <div className="batch-actions">
-                  <label className="check">
-                    <input
-                      type="checkbox"
-                      checked={
-                        visible.length > 0 &&
-                        visible.every((c) => selection.includes(c.id))
-                      }
-                      onChange={(e) =>
-                        setSelection(
-                          e.target.checked
-                            ? [
-                                ...new Set([
-                                  ...selection,
-                                  ...visible.map((c) => c.id),
-                                ]),
-                              ]
-                            : selection.filter(
-                                (id) => !visible.some((c) => c.id === id),
-                              ),
-                        )
-                      }
-                    />{" "}
-                    Selecionar página
-                  </label>
-                  <span>{selection.length} selecionado(s)</span>
-                  <select
-                    aria-label="Template para selecionados"
-                    value={batchTemplate}
-                    onChange={(e) => setBatchTemplate(e.target.value)}
-                  >
-                    {templates.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    disabled={!selection.length || busy}
-                    onClick={() => run(applyTemplate)}
-                  >
-                    Aplicar template
-                  </button>
-                  <button
-                    className="primary"
-                    disabled={!selection.length || busy}
-                    onClick={() => setExportIds(selection)}
-                  >
-                    <Download size={15} /> Exportar lote
-                  </button>
-                </div>
+                {selection.length > 0 && (
+                  <div className="batch-actions">
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        checked={
+                          visible.length > 0 &&
+                          visible.every((c) => selection.includes(c.id))
+                        }
+                        onChange={(e) =>
+                          setSelection(
+                            e.target.checked
+                              ? [
+                                  ...new Set([
+                                    ...selection,
+                                    ...visible.map((c) => c.id),
+                                  ]),
+                                ]
+                              : selection.filter(
+                                  (id) => !visible.some((c) => c.id === id),
+                                ),
+                          )
+                        }
+                      />{" "}
+                      Selecionar página
+                    </label>
+                    <span>{selection.length} selecionado(s)</span>
+                    <select
+                      aria-label="Template para selecionados"
+                      value={batchTemplate}
+                      onChange={(e) => setBatchTemplate(e.target.value)}
+                    >
+                      {templates.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      disabled={!selection.length || busy}
+                      onClick={() => run(applyTemplate)}
+                    >
+                      Aplicar template
+                    </button>
+                    <button
+                      className="primary"
+                      disabled={!selection.length || busy}
+                      onClick={() => setExportIds(selection)}
+                    >
+                      <Download size={15} /> Exportar lote
+                    </button>
+                  </div>
+                )}
                 {visible.length ? (
                   <div className="clip-gallery">
                     {visible.map((c) => (
@@ -1240,7 +1392,7 @@ export function Studio() {
           </details>
         )}
         <footer>
-          LEONIDA CLIP STUDIO <span>Local · versão 0.3</span>
+          LEONIDA CLIP STUDIO <span>Local · versão 0.4</span>
           <span>Importar. Analisar. Escolher. Editar. Exportar.</span>
         </footer>
       </main>
@@ -1411,9 +1563,9 @@ function ClipCard({
         <div className="card-original mono">
           Original {stamp(cut.start)} → {stamp(cut.end)}
         </div>
-        <p>{cut.rationale}</p>
-        <details>
-          <summary>Critérios e transcrição</summary>
+        <details className="card-details">
+          <summary>Por que este corte?</summary>
+          <p>{cut.rationale}</p>
           <p>{cut.criteria}</p>
           <blockquote>{cut.excerpt}</blockquote>
         </details>
@@ -1424,37 +1576,6 @@ function ClipCard({
               ? "× Descartado"
               : "◷ Pendente de revisão"}
         </span>
-        <div className="feedback-actions">
-          {[
-            ["useful", ThumbsUp, "Aproveitável"],
-            ["adjust", SlidersHorizontal, "Precisa de ajuste"],
-            ["uninteresting", ThumbsDown, "Sem interesse"],
-          ].map(([value, Icon, label]) => {
-            const I = Icon as typeof ThumbsUp;
-            return (
-              <button
-                key={String(value)}
-                className={cut.feedback?.value === value ? "active" : ""}
-                title={String(label)}
-                aria-label={String(label)}
-                disabled={busy}
-                onClick={() => onFeedback(String(value))}
-              >
-                <I size={14} />
-              </button>
-            );
-          })}
-          <details>
-            <summary>Observação</summary>
-            <textarea
-              aria-label="Observação editorial"
-              defaultValue={cut.feedback?.note ?? ""}
-              onBlur={(e) =>
-                onFeedback(cut.feedback?.value ?? "none", e.target.value)
-              }
-            />
-          </details>
-        </div>
         <div className="card-actions">
           <button onClick={onEdit} disabled={!project.preview}>
             Editar
@@ -1466,13 +1587,50 @@ function ClipCard({
           <button disabled={busy} onClick={onExport}>
             <Download size={14} /> Exportar
           </button>
-          <button
-            disabled={busy}
-            className="discard-action"
-            onClick={onDiscard}
-          >
-            {cut.status === "discarded" ? "Restaurar" : "Descartar"}
-          </button>
+          <details className="card-menu">
+            <summary aria-label="Mais ações do corte">⋯</summary>
+            <div>
+              {" "}
+              <div className="feedback-actions">
+                {[
+                  ["useful", ThumbsUp, "Aproveitável"],
+                  ["adjust", SlidersHorizontal, "Precisa de ajuste"],
+                  ["uninteresting", ThumbsDown, "Sem interesse"],
+                ].map(([value, Icon, label]) => {
+                  const I = Icon as typeof ThumbsUp;
+                  return (
+                    <button
+                      key={String(value)}
+                      className={cut.feedback?.value === value ? "active" : ""}
+                      title={String(label)}
+                      aria-label={String(label)}
+                      disabled={busy}
+                      onClick={() => onFeedback(String(value))}
+                    >
+                      <I size={14} />
+                    </button>
+                  );
+                })}
+                <details>
+                  <summary>Observação</summary>
+                  <textarea
+                    aria-label="Observação editorial"
+                    defaultValue={cut.feedback?.note ?? ""}
+                    onBlur={(e) =>
+                      onFeedback(cut.feedback?.value ?? "none", e.target.value)
+                    }
+                  />
+                </details>
+              </div>
+              <button
+                disabled={busy}
+                className="discard-action"
+                onClick={onDiscard}
+              >
+                {cut.status === "discarded" ? "Restaurar" : "Descartar"}
+              </button>
+            </div>
+          </details>
         </div>
       </div>
     </article>

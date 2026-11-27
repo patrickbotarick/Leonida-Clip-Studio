@@ -1,5 +1,21 @@
 # Roadmap — Leonida Clip Studio
 
+## Evolução 0.4 — UI/UX
+
+- [x] Editor na altura da janela; propriedades recolhíveis e timeline ajustável.
+- [x] Régua, cursor, trim, zoom, contexto no original e trilhas selecionáveis.
+- [x] Manipulação de música, fades, camada adicional e legendas; teclado e precisão numérica.
+- [x] Canvas com seleção, movimento, resize e geometria persistida.
+- [x] Legendas em Texto/Estilo; galeria compacta e ações em lote condicionais.
+- [x] Notificações centralizadas; desfazer descarte, recuperar salvamento e abrir resultado.
+- [x] Exportados por título/data; identidade e favicon simplificado.
+- [x] Diagnóstico contextual específico e nova avaliação sem retranscrição.
+- [x] Build, testes e fluxos de UI com render/download reais. Evidências em UX_AUDIT.md.
+
+Continuam pendentes os critérios de qualidade editorial abaixo. A atualização visual
+não certifica reconhecimento de jogadas ou qualidade das sugestões do modelo.
+
+
 ## Evolução 0.3 — recuperação da exportação e edição básica
 
 - [x] Reproduzir o erro real no corte de 255 s, preservando tentativas anteriores e backup SQLite.

@@ -161,6 +161,7 @@ export type Project = {
   };
   benchmark?: Project["transcription_runtime"][];
   exports: {
+    created?: number;
     job_id: string;
     files: string[];
     errors?: { cut_id: string; title: string; error: string }[];
@@ -180,6 +181,12 @@ export type Project = {
     }[];
   }[];
   assets?: MediaAsset[];
+  analysis_diagnostic?: {
+    kind: string;
+    message: string;
+    detail: string;
+    model?: string;
+  } | null;
   analysis_note?: string;
 };
 export type Job = {

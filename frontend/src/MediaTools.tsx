@@ -60,6 +60,8 @@ export function MediaTools({
   kind,
   duration,
   onAudition,
+  sourceOnly = false,
+  onMusic,
 }: {
   project: Project;
   edit: Edit;
@@ -68,129 +70,118 @@ export function MediaTools({
   kind: "audio" | "video";
   duration: number;
   onAudition: () => void;
+  sourceOnly?: boolean;
+  onMusic?: () => void;
 }) {
   const [imported, setImported] = useState<MediaAsset[]>([]);
-  const list = [...(project.assets ?? []), ...imported];
   const layer = kind === "audio" ? edit.music : edit.extra_video;
-  const asset = list.find((a) => a.id === layer?.asset_id);
+  const asset = [...(project.assets ?? []), ...imported].find(
+    (a) => a.id === layer?.asset_id,
+  );
+  const defaultVolume = kind === "audio" ? 0.2 : 1;
   const patch = (v: Record<string, unknown>) =>
     change(
       kind === "audio"
-        ? { music: layer ? { ...edit.music!, ...v } : null }
-        : { extra_video: layer ? { ...edit.extra_video!, ...v } : null },
+        ? { music: { ...edit.music!, ...v } }
+        : { extra_video: { ...edit.extra_video!, ...v } },
     );
-  const numeric = (
+  const timing = (
     label: string,
-    field: string,
-    min: number,
+    key: "source_start" | "clip_start" | "duration",
     max: number,
-    step = 0.1,
   ) => (
     <label>
       {label}
       <input
         type="number"
-        min={min}
+        step=".01"
+        min={key === "duration" ? 0.01 : 0}
         max={max}
-        step={step}
-        value={Number((layer as unknown as Record<string, number>)[field])}
+        value={layer![key]}
         onChange={(ev) => {
-          const value = Math.min(max, Math.max(min, Number(ev.target.value)));
-          const changes: Record<string, number> = { [field]: value };
-          if (
-            field === "source_start" &&
-            !(kind === "audio" && edit.music?.loop) &&
-            asset
-          )
-            changes.duration = Math.max(
-              0.01,
-              Math.min(layer!.duration, asset.meta.duration - value),
-            );
-          patch(changes);
+          const value = Math.max(
+            key === "duration" ? 0.01 : 0,
+            Math.min(max, +ev.target.value),
+          );
+          const next = { ...layer!, [key]: value };
+          next.duration = Math.min(
+            next.duration,
+            duration - next.clip_start,
+            kind === "audio" && edit.music?.loop
+              ? Infinity
+              : (asset?.meta.duration ?? duration) - next.source_start,
+          );
+          patch({ ...next, duration: Math.max(0.01, next.duration) });
         }}
       />
     </label>
   );
-  const add = (a: MediaAsset) => {
-    setImported((prev) => [...prev, a]);
-    const base = {
-      asset_id: a.id,
-      source_start: 0,
-      clip_start: 0,
-      duration: Math.min(duration, a.meta.duration),
-      volume: kind === "audio" ? 0.2 : 1,
-    };
-    change(
-      kind === "audio"
-        ? { music: { ...base, fade_in: 0, fade_out: 0, loop: false } }
-        : {
-            extra_video: {
-              ...base,
-              x: 0.55,
-              y: 0.55,
-              w: 0.4,
-              h: 0.3,
-              fit: "contain",
-              audio_enabled: false,
-            },
-          },
+  const volume = (value: number, set: (n: number) => void, label: string) => (
+    <label>
+      {label}: {Math.round(value * 100)}%
+      <div className="volume-control">
+        <input
+          aria-label={label}
+          type="range"
+          min="0"
+          max="200"
+          step="1"
+          value={Math.round(value * 100)}
+          onChange={(ev) => set(+ev.target.value / 100)}
+        />
+        <input
+          aria-label={`${label} (%)`}
+          type="number"
+          min="0"
+          max="200"
+          step="1"
+          value={Math.round(value * 100)}
+          onChange={(ev) =>
+            set(Math.min(200, Math.max(0, +ev.target.value)) / 100)
+          }
+        />
+        <span>%</span>
+      </div>
+    </label>
+  );
+  if (sourceOnly)
+    return (
+      <>
+        <h3>Áudio original</h3>
+        {volume(
+          edit.source_audio.volume,
+          (n) => change({ source_audio: { ...edit.source_audio, volume: n } }),
+          "Volume original",
+        )}
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={edit.source_audio.muted}
+            onChange={(ev) =>
+              change({
+                source_audio: {
+                  ...edit.source_audio,
+                  muted: ev.target.checked,
+                },
+              })
+            }
+          />
+          Silenciar original
+        </label>
+        <button
+          onClick={() => change({ source_audio: { volume: 1, muted: false } })}
+        >
+          Restaurar 100%
+        </button>
+        <button onClick={onMusic}>Música de fundo →</button>
+        <p className="small muted">
+          Uma única contribuição do original. A transcrição permanece igual.
+        </p>
+      </>
     );
-    refresh();
-  };
   return (
     <>
-      {kind === "audio" && (
-        <>
-          <h3>Áudio original</h3>
-          <label>
-            Volume original: {Math.round(edit.source_audio.volume * 100)}%
-            <input
-              aria-label="Volume original"
-              type="range"
-              min="0"
-              max="2"
-              step="0.01"
-              value={edit.source_audio.volume}
-              onChange={(ev) =>
-                change({
-                  source_audio: {
-                    ...edit.source_audio,
-                    volume: Number(ev.target.value),
-                  },
-                })
-              }
-            />
-          </label>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={edit.source_audio.muted}
-              onChange={(ev) =>
-                change({
-                  source_audio: {
-                    ...edit.source_audio,
-                    muted: ev.target.checked,
-                  },
-                })
-              }
-            />
-            Silenciar original
-          </label>
-          <button
-            onClick={() =>
-              change({ source_audio: { volume: 1, muted: false } })
-            }
-          >
-            Restaurar volume padrão
-          </button>
-          <p>
-            Uma única faixa original. Volume não altera transcrição nem análise.
-          </p>
-        </>
-      )}
-      <h3>
-        {kind === "audio" ? "Música de fundo" : "Vídeo adicional · uma camada"}
-      </h3>
+      <h3>{kind === "audio" ? "Música de fundo" : "Vídeo adicional"}</h3>
       <ImportFile
         label={
           kind === "audio"
@@ -198,15 +189,46 @@ export function MediaTools({
             : "Importar ou substituir vídeo adicional"
         }
         accept={kind === "audio" ? ".mp3,.wav,.m4a" : ".mp4,.mkv,.mov,.webm"}
-        onFile={async (f) =>
-          add(await upload(project, kind === "audio" ? "music" : "video", f))
-        }
+        onFile={async (file) => {
+          const a = await upload(
+            project,
+            kind === "audio" ? "music" : "video",
+            file,
+          );
+          setImported((prev) => [...prev, a]);
+          const base = {
+            asset_id: a.id,
+            source_start: 0,
+            clip_start: 0,
+            duration: Math.min(duration, a.meta.duration),
+            volume: defaultVolume,
+          };
+          change(
+            kind === "audio"
+              ? { music: { ...base, fade_in: 0, fade_out: 0, loop: false } }
+              : {
+                  extra_video: {
+                    ...base,
+                    x: 0.55,
+                    y: 0.55,
+                    w: 0.4,
+                    h: 0.3,
+                    fit: "contain",
+                    audio_enabled: false,
+                  },
+                },
+          );
+          refresh();
+        }}
       />
-      {layer && (
+      {!layer ? (
+        <p className="muted">
+          Importe um arquivo local para posicioná-lo na timeline.
+        </p>
+      ) : (
         <>
-          <p>
-            {asset?.name ?? "Arquivo gerenciado salvo"} · tempos abaixo são
-            relativos ao clipe.
+          <p className="asset-name">
+            {asset?.name ?? "Arquivo salvo no projeto"}
           </p>
           {kind === "audio" ? (
             <audio
@@ -217,111 +239,43 @@ export function MediaTools({
           ) : (
             <video
               controls
-              onPlay={onAudition}
               muted
+              onPlay={onAudition}
               src={`/api/projects/${project.id}/media-assets/${layer.asset_id}`}
-              style={{ width: "100%", maxHeight: 180 }}
+              style={{ width: "100%", maxHeight: 140 }}
             />
           )}
-          {numeric(
-            "Entrada no arquivo adicional (s)",
-            "source_start",
-            0,
-            Math.max(0, (asset?.meta.duration ?? 1) - 0.01),
+          {volume(
+            layer.volume,
+            (n) => patch({ volume: n }),
+            kind === "audio" ? "Volume da música" : "Volume do vídeo adicional",
           )}
-          {numeric(
-            "Entrada no clipe (s)",
-            "clip_start",
-            0,
-            Math.max(0, duration - 0.01),
-          )}
-          {numeric(
-            "Duração adicional (s)",
-            "duration",
-            0.01,
-            kind === "audio" && edit.music?.loop
-              ? duration
-              : Math.max(
-                  0.01,
-                  Math.min(
-                    duration,
-                    (asset?.meta.duration ?? duration) - layer.source_start,
-                  ),
-                ),
-          )}
-          {numeric("Volume adicional (0–2)", "volume", 0, 2, 0.01)}
-          {kind === "audio" ? (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={layer.volume === 0}
+              onChange={(ev) =>
+                patch({ volume: ev.target.checked ? 0 : defaultVolume })
+              }
+            />
+            Silenciar {kind === "audio" ? "música" : "áudio adicional"}
+          </label>
+          <button onClick={() => patch({ volume: defaultVolume })}>
+            Restaurar {defaultVolume * 100}%
+          </button>
+          {kind === "video" && (
             <>
-              {numeric(
-                "Fade-in (s)",
-                "fade_in",
-                0,
-                Math.min(60, layer.duration),
-              )}
-              {numeric(
-                "Fade-out (s)",
-                "fade_out",
-                0,
-                Math.min(60, layer.duration),
-              )}
               <label className="check">
                 <input
                   type="checkbox"
-                  checked={edit.music!.loop}
-                  onChange={(ev) =>
-                    patch({
-                      loop: ev.target.checked,
-                      duration: ev.target.checked
-                        ? edit.music!.duration
-                        : Math.min(
-                            edit.music!.duration,
-                            (asset?.meta.duration ?? duration) -
-                              edit.music!.source_start,
-                          ),
-                    })
-                  }
+                  checked={edit.extra_video!.audio_enabled}
+                  disabled={!asset?.meta.audio.length}
+                  onChange={(ev) => patch({ audio_enabled: ev.target.checked })}
                 />
-                Repetir música
+                Ativar áudio adicional
               </label>
-              <p>
-                Sem repetição, o restante fica sem música. A duração do vídeo é
-                preservada.
-              </p>
-            </>
-          ) : (
-            <>
-              {(["x", "y", "w", "h"] as const).map((field) => (
-                <label key={field}>
-                  {
-                    {
-                      x: "Posição X",
-                      y: "Posição Y",
-                      w: "Largura",
-                      h: "Altura",
-                    }[field]
-                  }
-                  <input
-                    type="range"
-                    min={field === "w" || field === "h" ? 0.02 : 0}
-                    max={
-                      field === "x"
-                        ? 1 - edit.extra_video!.w
-                        : field === "y"
-                          ? 1 - edit.extra_video!.h
-                          : field === "w"
-                            ? 1 - edit.extra_video!.x
-                            : 1 - edit.extra_video!.y
-                    }
-                    step=".01"
-                    value={edit.extra_video![field]}
-                    onChange={(ev) =>
-                      patch({ [field]: Number(ev.target.value) })
-                    }
-                  />
-                </label>
-              ))}
               <label>
-                Encaixe adicional
+                Encaixe
                 <select
                   value={edit.extra_video!.fit}
                   onChange={(ev) => patch({ fit: ev.target.value })}
@@ -333,28 +287,134 @@ export function MediaTools({
               <button onClick={() => patch({ x: 0, y: 0, w: 1, h: 1 })}>
                 Ocupar todo o canvas
               </button>
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={edit.extra_video!.audio_enabled}
-                  disabled={!asset?.meta.audio.length}
-                  onChange={(ev) => patch({ audio_enabled: ev.target.checked })}
-                />
-                Ativar áudio do vídeo adicional
-              </label>
-              <p>
-                Ordem: composição principal → vídeo adicional → legendas →
-                título. O original continua fora deste intervalo.
-              </p>
+              <details>
+                <summary>Posição e tamanho precisos</summary>
+                {(["x", "y", "w", "h"] as const).map((key) => (
+                  <label key={key}>
+                    {
+                      {
+                        x: "Posição X",
+                        y: "Posição Y",
+                        w: "Largura",
+                        h: "Altura",
+                      }[key]
+                    }
+                    <input
+                      type="number"
+                      min={key === "w" || key === "h" ? 0.02 : 0}
+                      max={
+                        key === "x"
+                          ? 1 - edit.extra_video!.w
+                          : key === "y"
+                            ? 1 - edit.extra_video!.h
+                            : key === "w"
+                              ? 1 - edit.extra_video!.x
+                              : 1 - edit.extra_video!.y
+                      }
+                      step=".01"
+                      value={edit.extra_video![key]}
+                      onChange={(ev) => {
+                        const max =
+                          key === "x"
+                            ? 1 - edit.extra_video!.w
+                            : key === "y"
+                              ? 1 - edit.extra_video!.h
+                              : key === "w"
+                                ? 1 - edit.extra_video!.x
+                                : 1 - edit.extra_video!.y;
+                        patch({
+                          [key]: Math.max(
+                            key === "w" || key === "h" ? 0.02 : 0,
+                            Math.min(max, +ev.target.value),
+                          ),
+                        });
+                      }}
+                    />
+                  </label>
+                ))}
+              </details>
             </>
+          )}
+          <details>
+            <summary>
+              Trecho {kind === "audio" ? "e fades" : ""} · ajuste preciso
+            </summary>
+            <p className="small muted">
+              Entrada na fonte: {layer.source_start.toFixed(2)} s · entrada no
+              clipe: {layer.clip_start.toFixed(2)} s.
+            </p>
+            {timing(
+              "Entrada no arquivo (s)",
+              "source_start",
+              Math.max(0, (asset?.meta.duration ?? duration) - 0.01),
+            )}
+            {timing(
+              "Entrada no clipe (s)",
+              "clip_start",
+              Math.max(0, duration - 0.01),
+            )}
+            {timing(
+              "Duração (s)",
+              "duration",
+              Math.min(
+                duration - layer.clip_start,
+                kind === "audio" && edit.music?.loop
+                  ? Infinity
+                  : (asset?.meta.duration ?? duration) - layer.source_start,
+              ),
+            )}
+            {kind === "audio" && (
+              <>
+                {(["fade_in", "fade_out"] as const).map((key) => (
+                  <label key={key}>
+                    {key === "fade_in" ? "Fade-in (s)" : "Fade-out (s)"}
+                    <input
+                      type="number"
+                      min="0"
+                      max={Math.min(60, layer.duration)}
+                      step=".05"
+                      value={edit.music![key]}
+                      onChange={(ev) =>
+                        patch({
+                          [key]: Math.max(
+                            0,
+                            Math.min(layer.duration, 60, +ev.target.value),
+                          ),
+                        })
+                      }
+                    />
+                  </label>
+                ))}
+              </>
+            )}
+          </details>
+          {kind === "audio" && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={edit.music!.loop}
+                onChange={(ev) =>
+                  patch({
+                    loop: ev.target.checked,
+                    duration: Math.min(
+                      layer.duration,
+                      ev.target.checked
+                        ? Infinity
+                        : (asset?.meta.duration ?? duration) -
+                            layer.source_start,
+                    ),
+                  })
+                }
+              />
+              Repetir música (desligado por padrão)
+            </label>
           )}
           <button
             onClick={() =>
               change(kind === "audio" ? { music: null } : { extra_video: null })
             }
           >
-            Remover {kind === "audio" ? "música" : "vídeo adicional"} deste
-            corte
+            Remover {kind === "audio" ? "música" : "vídeo adicional"}
           </button>
         </>
       )}
