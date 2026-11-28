@@ -28,6 +28,8 @@ import {
   stamp,
   Template,
 } from "./domain";
+import { SettingsWorkspace } from "./SettingsWorkspace";
+import { TaskCenter } from "./Notifications";
 import { ExportResults } from "./ExportResults";
 import { Editor } from "./Editor";
 import { Composition } from "./Composition";
@@ -414,71 +416,35 @@ export function Studio() {
     project?.suggestions,
     editor,
   ]);
+  const pendingExportEdit = useRef<{ project: string; cut: string } | null>(
+    null,
+  );
+  useEffect(() => {
+    const next = pendingExportEdit.current;
+    if (next && project?.id === next.project) {
+      pendingExportEdit.current = null;
+      setEditor(next.cut);
+    }
+  }, [project]);
   const linkInfo = key === youtubeKey ? project?.youtube_info : null;
-  function taskList() {
-    return (
-      <>
-        {upload !== null && (
-          <div className="processing">
-            <img
-              className="brand-loading"
-              src="/brand/leonida-icon.svg"
-              alt="Processando"
-              width="22"
-              height="22"
-            />
-            <span>
-              Importando arquivo · {upload}%
-              <progress value={upload} max={100} />
-            </span>
-            <button onClick={() => xhr.current?.abort()}>Cancelar</button>
-          </div>
-        )}
-        {active.map((j) => (
-          <div key={j.id} className="processing">
-            <img
-              className="brand-loading"
-              src="/brand/leonida-icon.svg"
-              alt="Processando"
-              width="22"
-              height="22"
-            />
-            <div>
-              <strong>
-                {projects.find((p) => p.id === j.project_id)?.name ?? "Projeto"}
-              </strong>
-              <span>
-                {j.stage}
-                {j.progress !== null ? ` · ${j.progress}%` : ""} · decorrido{" "}
-                {stamp(Date.now() / 1000 - j.created)}
-              </span>
-              {j.progress !== null && <progress value={j.progress} max={100} />}
-              <small>
-                {j.speed_bps
-                  ? `${(j.speed_bps / 1024 / 1024).toFixed(1)} MB/s`
-                  : ""}
-                {j.eta_seconds ? ` · ETA ${stamp(j.eta_seconds)}` : ""}
-              </small>
-            </div>
-            <button
-              onClick={() =>
-                run(async () => {
-                  await api(`/jobs/${j.id}/cancel`, {});
-                  await refresh();
-                })
-              }
-            >
-              Cancelar
-            </button>
-          </div>
-        ))}
-      </>
-    );
-  }
   if (editor && project?.meta)
     return (
       <>
-        <div className="editor-tasks">{taskList()}</div>
+        <TaskCenter
+          upload={upload}
+          cancelUpload={() => xhr.current?.abort()}
+          jobs={jobs}
+          projects={projects}
+          refresh={refresh}
+          open={(id, kind) => {
+            if (kind === "export") void openResults(id);
+            else {
+              setKey(id);
+              setEditor("");
+              setPage("projects");
+            }
+          }}
+        />
         <Editor
           key={key + "-" + editor}
           project={project}
@@ -723,11 +689,13 @@ export function Studio() {
                           : "Processamento no seu computador."}
             </h1>
           </div>
-          <button className="primary" onClick={() => setPage("new")}>
-            <Plus size={17} /> Novo vídeo
-          </button>
+          {page !== "settings" && (
+            <button className="primary" onClick={() => setPage("new")}>
+              <Plus size={17} /> Novo vídeo
+            </button>
+          )}
         </header>
-        {project && page !== "library" && (
+        {project && page !== "library" && page !== "settings" && (
           <div className="project-breadcrumb">
             <button onClick={() => setPage("library")}>Projetos</button>
             <span>/ {project.name}</span>
@@ -774,7 +742,17 @@ export function Studio() {
             <button onClick={() => setError("")}>Fechar</button>
           </div>
         )}
-        {taskList()}
+        <TaskCenter
+          upload={upload}
+          cancelUpload={() => xhr.current?.abort()}
+          jobs={jobs}
+          projects={projects}
+          refresh={refresh}
+          open={(id, kind) => {
+            setKey(id);
+            setPage(kind === "export" ? "exports" : "projects");
+          }}
+        />
         {page === "library" ? (
           <Library
             projects={projects}
@@ -1023,142 +1001,170 @@ export function Studio() {
           </section>
         ) : page === "exports" ? (
           project ? (
-            <ExportResults project={project} refresh={refresh} jobs={jobs} />
+            <ExportResults
+              project={project}
+              refresh={refresh}
+              jobs={jobs}
+              projects={projects}
+              onEdit={(id, pid) => {
+                if (pid === key) {
+                  const c = project.suggestions.find((c) => c.id === id);
+                  if (c) editCut(c);
+                } else {
+                  pendingExportEdit.current = { project: pid, cut: id };
+                  setKey(pid);
+                }
+              }}
+            />
           ) : (
             <p>Escolha um projeto.</p>
           )
         ) : page === "settings" ? (
-          <section className="panel settings-content">
-            <h2>Dispositivos e dependências</h2>
-            <p className="muted">
-              Detecção não comprova aceleração. GPU só aparece validada após
-              inferência real.
-            </p>
-            <div className="diagnostic-checks">
-              {diagnostic?.checks?.map((c) => (
-                <article key={c.name}>
-                  <header>
-                    <strong>{c.name}</strong>
-                    <span className={`tag diagnostic-${c.state}`}>
-                      {
+          <SettingsWorkspace
+            diagnostic={diagnostic}
+            refresh={() =>
+              run(async () => setDiagnostic(await api("/diagnostics")))
+            }
+          >
+            <section className="panel settings-content">
+              <h2>Dispositivos e dependências</h2>
+              <p className="muted">
+                Detecção não comprova aceleração. GPU só aparece validada após
+                inferência real.
+              </p>
+              <div className="diagnostic-checks">
+                {diagnostic?.checks?.map((c) => (
+                  <article key={c.name}>
+                    <header>
+                      <strong>{c.name}</strong>
+                      <span className={`tag diagnostic-${c.state}`}>
                         {
-                          detected: "Detectado",
-                          validated: "Validado",
-                          not_tested: "Não testado",
-                          attention: "Atenção",
-                          failed: "Falha",
-                          optional_unavailable: "Opcional indisponível",
-                        }[c.state]
-                      }
-                    </span>
-                  </header>
-                  <p>{c.result}</p>
-                  <p className="small muted">
-                    {new Date(c.tested_at * 1000).toLocaleString("pt-BR")} ·{" "}
-                    {c.action}
-                  </p>
-                  <details>
-                    <summary>Detalhes técnicos</summary>
-                    <pre>{c.detail || "Sem detalhes adicionais"}</pre>
-                  </details>
-                </article>
-              ))}
-            </div>
-            <div className="inline-actions">
-              <button
-                onClick={() => {
-                  void navigator.clipboard
-                    .writeText(
-                      JSON.stringify(
-                        diagnostic?.checks?.map(
-                          ({ detail, ...check }) => check,
+                          {
+                            detected: "Detectado",
+                            validated: "Validado",
+                            not_tested: "Não testado",
+                            attention: "Atenção",
+                            failed: "Falha",
+                            optional_unavailable: "Opcional indisponível",
+                          }[c.state]
+                        }
+                      </span>
+                    </header>
+                    <p>{c.result}</p>
+                    <p className="small muted">
+                      {new Date(c.tested_at * 1000).toLocaleString("pt-BR")} ·{" "}
+                      {c.action}
+                    </p>
+                    <details>
+                      <summary>Detalhes técnicos</summary>
+                      <pre>{c.detail || "Sem detalhes adicionais"}</pre>
+                    </details>
+                  </article>
+                ))}
+              </div>
+              <div className="inline-actions">
+                <button
+                  onClick={() => {
+                    void navigator.clipboard
+                      .writeText(
+                        JSON.stringify(
+                          diagnostic?.checks?.map(
+                            ({ detail, ...check }) => check,
+                          ),
+                          null,
+                          2,
                         ),
-                        null,
-                        2,
-                      ),
-                    )
-                    .then(() =>
-                      notify(
-                        "Relatório copiado sem caminhos e detalhes técnicos",
-                      ),
-                    );
-                }}
+                      )
+                      .then(() =>
+                        notify(
+                          "Relatório copiado sem caminhos e detalhes técnicos",
+                        ),
+                      );
+                  }}
+                >
+                  Copiar relatório
+                </button>
+                <a
+                  href="/api/help/installation"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Abrir instruções de correção
+                </a>
+              </div>
+              <button
+                onClick={() =>
+                  run(async () => setDiagnostic(await api("/diagnostics")))
+                }
               >
-                Copiar relatório
+                Verificação rápida
               </button>
-              <a href="/api/help/installation" target="_blank" rel="noreferrer">
-                Abrir instruções de correção
-              </a>
-            </div>
-            <button
-              onClick={() =>
-                run(async () => setDiagnostic(await api("/diagnostics")))
-              }
-            >
-              Verificação rápida
-            </button>
-            <h3>Comparar o mesmo trecho em CPU e GPU</h3>
-            <p className="small muted">
-              Modelo base já instalado, primeiros 20 s da faixa de fala
-              escolhida, beam 5 e precisão float32 em ambos. Não baixa pesos.
-              Falhas de CUDA são registradas; fallback não conta como inferência
-              GPU.
-            </p>
-            <button
-              disabled={
-                !project?.meta ||
-                busy ||
-                project.audio_settings?.speech_track == null
-              }
-              onClick={() =>
-                run(async () => {
-                  await api(`/projects/${key}/benchmark`, {
-                    model: "base",
-                    speech_track: project!.audio_settings!.speech_track,
-                  });
-                  await refresh();
-                })
-              }
-            >
-              Executar teste real CPU / GPU no projeto
-            </button>
-            {project?.benchmark && (
-              <pre>{JSON.stringify(project.benchmark, null, 2)}</pre>
-            )}
-            <h3>Ollama</h3>
-            <p className="small muted">
-              {diagnostic?.ollama_runtime?.length
-                ? diagnostic.ollama_runtime
-                    .map(
-                      (model) =>
-                        `${model.name}: ${(model.size_vram / 1024 ** 3).toFixed(2)} GiB de VRAM reportados na leitura`,
-                    )
-                    .join(" · ")
-                : "Nenhum modelo ativo na leitura do diagnóstico; distribuição CPU/GPU não observada. Use Verificação rápida durante a avaliação."}
-            </p>
-            <label>
-              Execução contextual
-              <select
-                value={ollamaDevice}
-                onChange={(e) => {
-                  setOllamaDevice(e.target.value);
-                  localStorage.setItem("leonida-ollama-device", e.target.value);
-                }}
+              <h3>Comparar o mesmo trecho em CPU e GPU</h3>
+              <p className="small muted">
+                Modelo base já instalado, primeiros 20 s da faixa de fala
+                escolhida, beam 5 e precisão float32 em ambos. Não baixa pesos.
+                Falhas de CUDA são registradas; fallback não conta como
+                inferência GPU.
+              </p>
+              <button
+                disabled={
+                  !project?.meta ||
+                  busy ||
+                  project.audio_settings?.speech_track == null
+                }
+                onClick={() =>
+                  run(async () => {
+                    await api(`/projects/${key}/benchmark`, {
+                      model: "base",
+                      speech_track: project!.audio_settings!.speech_track,
+                    });
+                    await refresh();
+                  })
+                }
               >
-                <option value="auto">
-                  Automático · Ollama decide a alocação
-                </option>
-                <option value="cpu">Somente CPU</option>
-              </select>
-            </label>
-            <p className="small muted">
-              Aplicado às próximas análises. O worker de transcrição termina
-              antes do worker contextual. O aplicativo não instala drivers nem
-              modifica configurações globais.
-            </p>
-            <h3>Diagnóstico detalhado</h3>
-            <pre>{JSON.stringify(diagnostic?.tools, null, 2)}</pre>
-          </section>
+                Executar teste real CPU / GPU no projeto
+              </button>
+              {project?.benchmark && (
+                <pre>{JSON.stringify(project.benchmark, null, 2)}</pre>
+              )}
+              <h3>Ollama</h3>
+              <p className="small muted">
+                {diagnostic?.ollama_runtime?.length
+                  ? diagnostic.ollama_runtime
+                      .map(
+                        (model) =>
+                          `${model.name}: ${(model.size_vram / 1024 ** 3).toFixed(2)} GiB de VRAM reportados na leitura`,
+                      )
+                      .join(" · ")
+                  : "Nenhum modelo ativo na leitura do diagnóstico; distribuição CPU/GPU não observada. Use Verificação rápida durante a avaliação."}
+              </p>
+              <label>
+                Execução contextual
+                <select
+                  value={ollamaDevice}
+                  onChange={(e) => {
+                    setOllamaDevice(e.target.value);
+                    localStorage.setItem(
+                      "leonida-ollama-device",
+                      e.target.value,
+                    );
+                  }}
+                >
+                  <option value="auto">
+                    Automático · Ollama decide a alocação
+                  </option>
+                  <option value="cpu">Somente CPU</option>
+                </select>
+              </label>
+              <p className="small muted">
+                Aplicado às próximas análises. O worker de transcrição termina
+                antes do worker contextual. O aplicativo não instala drivers nem
+                modifica configurações globais.
+              </p>
+              <h3>Diagnóstico detalhado</h3>
+              <pre>{JSON.stringify(diagnostic?.tools, null, 2)}</pre>
+            </section>
+          </SettingsWorkspace>
         ) : (
           <>
             {project ? (
@@ -1445,7 +1451,7 @@ export function Studio() {
             )}
           </>
         )}
-        {currentJobs.length > 0 && (
+        {page !== "settings" && currentJobs.length > 0 && (
           <details className="job-history">
             <summary>Tarefas do projeto ({currentJobs.length})</summary>
             {currentJobs.map((j) => (
@@ -1482,7 +1488,7 @@ export function Studio() {
           </details>
         )}
         <footer>
-          LEONIDA CLIP STUDIO <span>Local · versão 0.6</span>
+          LEONIDA CLIP STUDIO <span>Local · versão 0.7</span>
           <span>Importar. Analisar. Escolher. Editar. Exportar.</span>
         </footer>
       </main>

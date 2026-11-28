@@ -608,7 +608,9 @@ export function PreviewMixer({
   source,
   extraRef,
   elementMedia,
+  monitor = 1,
 }: {
+  monitor?: number;
   project: Project;
   edit: Edit;
   cutStart: number;
@@ -648,7 +650,8 @@ export function PreviewMixer({
         node.connect(limiter);
         nodes.set(el, node);
       }
-      node.gain.value = value;
+      node.gain.value = value * monitor;
+      el.playbackRate = source.playbackRate;
     };
     gain(source, edit.source_audio.muted ? 0 : edit.source_audio.volume);
     const relative = at - cutStart;
@@ -702,7 +705,7 @@ export function PreviewMixer({
       } else el.pause();
     }
     if (playing) void context.resume();
-  }, [source, at, playing, edit, project.assets, cutStart]);
+  }, [source, at, playing, edit, project.assets, cutStart, monitor]);
   useEffect(
     () => () => {
       source?.pause();

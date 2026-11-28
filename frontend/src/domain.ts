@@ -25,6 +25,10 @@ export type Layout = {
   gameplay: Region;
 };
 export type CaptionStyle = {
+  animation_in?: string;
+  animation_out?: string;
+  animation_distance?: number;
+  opacity?: number;
   bold?: boolean;
   italic?: boolean;
   letter_spacing?: number;
@@ -57,7 +61,7 @@ export type CaptionStyle = {
   animation_duration?: number;
   animation_intensity?: number;
 };
-export type TitleLayer = {
+export type TitleLayer = Partial<CaptionStyle> & {
   enabled: boolean;
   text: string;
   start: number;
@@ -211,6 +215,7 @@ export type Project = {
     complete?: boolean;
     outcome?: string;
     cuts?: {
+      edit?: Edit;
       status?: string;
       id: string;
       title: string;
@@ -233,6 +238,7 @@ export type Project = {
   analysis_note?: string;
 };
 export type Job = {
+  cut_titles?: string[];
   id: string;
   project_id: string;
   kind: string;

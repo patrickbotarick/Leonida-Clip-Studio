@@ -304,3 +304,38 @@ def generate_titles(p, config, job_id=None):
                 created=time.time(),
             )
     return p
+
+
+class TitlePreset(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    style: editing.TitleLayer
+
+
+@router.get("/title-presets")
+def title_presets():
+    base = editing.TitleLayer().model_dump(exclude={"text", "start", "end", "enabled"})
+    return [
+        dict(id="title-clean", name="Título Clean", style=base),
+        dict(
+            id="title-rounded",
+            name="Título em caixa",
+            style={**base, "box_kind": "rounded", "box_border": 2},
+        ),
+        dict(
+            id="title-mask",
+            name="Título revelado",
+            style={**base, "animation_in": "mask-left", "animation_out": "mask-right"},
+        ),
+    ] + all_rows("title_presets")
+
+
+@router.post("/title-presets")
+def save_title_preset(data: TitlePreset):
+    return put(
+        "title_presets",
+        dict(
+            id=identifier(),
+            name=data.name,
+            style=data.style.model_dump(exclude={"text", "start", "end", "enabled"}),
+        ),
+    )

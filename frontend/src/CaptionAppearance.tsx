@@ -8,13 +8,15 @@ export function CaptionAppearance({
   edit,
   change,
   refresh,
+  title = false,
 }: {
+  title?: boolean;
   project: Project;
   edit: Edit;
   change: (p: Partial<Edit>) => void;
   refresh: () => void;
 }) {
-  const style = edit.caption_style,
+  const style = (title ? edit.title_layer : edit.caption_style) as CaptionStyle,
     [group, setGroup] = useState("type"),
     [presets, setPresets] = useState<
       { id: string; name: string; style: CaptionStyle }[]
@@ -25,9 +27,20 @@ export function CaptionAppearance({
   const { plan, error: layoutError } = useCaptionPlan(project, edit),
     fontError = useProjectFont(project, style.font, style.bold, style.italic);
   const patch = (p: Partial<CaptionStyle>) =>
-    change({ caption_style: { ...style, ...p } });
+    title
+      ? change({
+          title_layer: {
+            ...edit.title_layer,
+            ...p,
+            enabled: edit.title_layer.enabled,
+            text: edit.title_layer.text,
+            start: edit.title_layer.start,
+            end: edit.title_layer.end,
+          },
+        })
+      : change({ caption_style: { ...style, ...p } });
   const load = () =>
-    void api<typeof presets>("/caption-presets")
+    void api<typeof presets>(title ? "/title-presets" : "/caption-presets")
       .then(setPresets)
       .catch((e) => setError(e.message));
   useEffect(load, []);
@@ -103,10 +116,13 @@ export function CaptionAppearance({
       ))}
       {plan && (
         <p className="small">
-          {plan.pages.length} páginas ·{" "}
-          {plan.pages.some((p) => p.approximate)
-            ? "há temporização aproximada editável por bloco"
-            : "páginas com tempos reais das palavras"}
+          {title ? plan.title_pages?.length : plan.pages.length}{" "}
+          {title ? "plano completo do título" : "páginas"} ·{" "}
+          {title
+            ? "texto integral no intervalo definido"
+            : plan.pages.some((p) => p.approximate)
+              ? "há temporização aproximada editável por bloco"
+              : "páginas com tempos reais das palavras"}
         </p>
       )}
       {group === "type" && (
@@ -179,6 +195,7 @@ export function CaptionAppearance({
       )}
       {group === "colors" && (
         <>
+          {number("opacity", "Opacidade do texto", 0, 1, 0.01, 1)}
           {color("color", "Texto", "#FFFFFF")}
           {color("highlight", "Palavra destacada", "#FFC857")}
           {color("outline_color", "Contorno das letras", "#10131A")}
@@ -249,8 +266,11 @@ export function CaptionAppearance({
               checked={style.auto_size ?? true}
               onChange={(e) => patch({ auto_size: e.target.checked })}
             />
-            Ajustar automaticamente somente palavras que não cabem
+            {title
+              ? "Ajustar título completo ao limite de linhas"
+              : "Ajustar automaticamente somente palavras que não cabem"}
           </label>
+          {title && number("lines", "Limite de linhas do título", 1, 12, 1, 4)}
           {number("min_size", "Limite mínimo do ajuste (px)", 12, 100, 1, 24)}
           <p className="small muted">
             Não partimos palavras. O limite de tamanho e avisos são respeitados
@@ -260,6 +280,45 @@ export function CaptionAppearance({
       )}
       {group === "animation" && (
         <>
+          {(["animation_in", "animation_out"] as const).map((key) => (
+            <label key={key}>
+              {key === "animation_in" ? "Entrada" : "Saída"}
+              <select
+                value={style[key] ?? "none"}
+                onChange={(e) =>
+                  patch({
+                    [key]: e.target.value,
+                    animation: "none",
+                    karaoke: false,
+                  })
+                }
+              >
+                {[
+                  ["none", "Sem animação"],
+                  ["slide-left", "Deslizar da esquerda"],
+                  ["slide-right", "Deslizar da direita"],
+                  ["mask-left", "Máscara da esquerda"],
+                  ["mask-right", "Máscara da direita"],
+                ].map(([v, l]) => (
+                  <option key={v} value={v}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+          {number(
+            "animation_distance",
+            "Distância do deslocamento (px)",
+            0,
+            1080,
+            1,
+            100,
+          )}
+          <p>
+            Entradas e saídas laterais animam texto e caixa como uma unidade.
+            Duração limitada à metade do intervalo.
+          </p>
           <label>
             Preset de animação
             <select
@@ -267,6 +326,8 @@ export function CaptionAppearance({
               onChange={(e) =>
                 patch({
                   animation: e.target.value as CaptionStyle["animation"],
+                  animation_in: "none",
+                  animation_out: "none",
                 })
               }
             >
@@ -345,7 +406,10 @@ export function CaptionAppearance({
           <button
             disabled={!presetName.trim()}
             onClick={() =>
-              void api("/caption-presets", { name: presetName, style })
+              void api(title ? "/title-presets" : "/caption-presets", {
+                name: presetName,
+                style,
+              })
                 .then(() => {
                   load();
                   setPresetName("");
@@ -353,7 +417,7 @@ export function CaptionAppearance({
                 .catch((e) => setError(e.message))
             }
           >
-            Salvar preset de legenda
+            {title ? "Salvar preset de título" : "Salvar preset de legenda"}
           </button>
         </>
       )}

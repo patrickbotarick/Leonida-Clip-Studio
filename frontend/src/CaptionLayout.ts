@@ -21,11 +21,16 @@ export type CaptionPlan = {
   key: string;
   version: number;
   pages: CaptionPage[];
+  title_pages: CaptionPage[];
   warnings: string[];
 };
 const cache = new Map<string, Promise<CaptionPlan>>();
 export function useCaptionPlan(project: Project, edit: Edit) {
-  const signature = JSON.stringify([edit.caption_style, edit.captions]),
+  const signature = JSON.stringify([
+      edit.caption_style,
+      edit.captions,
+      edit.title_layer,
+    ]),
     [result, setResult] = useState<CaptionPlan | null>(null),
     [error, setError] = useState("");
   useEffect(() => {
@@ -73,6 +78,35 @@ export function drawCaption(
     q = clamp(elapsed / d, 0, 1),
     mode = st.animation ?? "none";
   ctx.save();
+  ctx.globalAlpha = 1;
+  const phaseDuration = Math.min(d, (page.end - page.start) / 2);
+  const entering = elapsed < phaseDuration,
+    exiting = remaining < phaseDuration;
+  const effect = entering
+    ? st.animation_in
+    : exiting
+      ? st.animation_out
+      : "none";
+  const visible = clamp((entering ? elapsed : remaining) / phaseDuration, 0, 1);
+  if (effect?.startsWith("slide"))
+    ctx.translate(
+      (effect === "slide-left" ? -1 : 1) *
+        (st.animation_distance ?? 100) *
+        (1 - visible),
+      0,
+    );
+  if (effect?.startsWith("mask")) {
+    const pad = 16;
+    ctx.beginPath();
+    const w = (box.w + pad * 2) * visible;
+    ctx.rect(
+      effect === "mask-left" ? box.x - pad : box.x + box.w + pad - w,
+      box.y - pad,
+      w,
+      box.h + pad * 2,
+    );
+    ctx.clip();
+  }
   if (mode === "fade")
     ctx.globalAlpha = Math.min(q, clamp(remaining / d, 0, 1));
   if (st.box_kind && st.box_kind !== "none") {
@@ -93,6 +127,7 @@ export function drawCaption(
     if ((st.box_border ?? 0) > 0) ctx.stroke();
     ctx.restore();
   }
+  ctx.globalAlpha *= st.opacity ?? 1;
   ctx.font = `${st.italic ? "italic " : ""}${st.bold ? "700 " : "400 "}${page.font_size}px "${st.font}"`;
   ctx.letterSpacing = `${st.letter_spacing ?? 0}px`;
   ctx.textAlign = "left";
@@ -117,7 +152,13 @@ export function drawCaption(
     ctx.fillStyle = st.color;
     if (st.outline) ctx.strokeText(line.text, 0, 0);
     ctx.fillText(line.text, 0, 0);
-    if (st.karaoke && mode === "none" && !page.approximate) {
+    if (
+      st.karaoke &&
+      mode === "none" &&
+      (!st.animation_in || st.animation_in === "none") &&
+      (!st.animation_out || st.animation_out === "none") &&
+      !page.approximate
+    ) {
       for (const word of line.words)
         if (word.start <= now && now < word.end) {
           ctx.fillStyle = st.highlight;

@@ -1,3 +1,21 @@
+## Auditoria 0.7 — 28/11/2026
+
+Problemas confirmados: revisão reiniciava no fim; título herdava fonte/contorno;
+Exportados montava vários videos e usava blocos largos; feedback de tarefa ficava
+no fluxo da página; Configurações misturava projeto e diagnóstico global.
+
+Mudanças: PlayerControls compartilhado; TitleLayer independente e plano completo;
+fases ASS para deslocamento/máscara; TaskCenter por ID apresentado no top layer
+ativo; categorias e resumo; posters exatos sob demanda e cards por arquivo.
+
+Validação: UI de play/seek/mute/fim, fonte/estilo/preset/histórico, tarefas entre
+páginas e em dialog, erro/retomar/cancelar/recarga, reprodução e download reais.
+Frames e hash do MP4 registrados em VERSION_07.md. Tamanhos 1920×1080, 1366×768 e
+900×768 inspecionados. Zoom 125% não confirmado por limitação de controle nativo;
+não se afirma teste concluído. UI de volume não equivale a medição acústica.
+Paginação com grande acervo segue sem ensaio manual. Nenhuma melhora de qualidade
+editorial ou LLM é atribuída à atualização visual.
+
 # Entrega 0.6 — 28/11/2026
 
 Base main ab80c55eb3a23d6ed97782501f4466ab482fad3b; nenhum AGENTS.md encontrado.
@@ -211,3 +229,15 @@ cronometradas manualmente em todas as combinações de acessibilidade. Paginaç�
 páginas e avaliação editorial em vídeos novos continuam dependentes de uso posterior;
 não se afirma melhoria de qualidade de LLM. Sem nova inferência bem-sucedida de contexto
 nesta atualização. O fallback permanece explícito.
+
+Validação técnica 0.7: build/typecheck; 13 testes Node; suíte completa de 111 testes
+Python aprovada com diretório temporário curto e isolado fora do sandbox. Os três
+casos de biblioteca que falharam no sandbox passaram nessa execução. Ruff (F) nos
+arquivos alterados e diff conferidos. Nenhuma dependência nova foi instalada.
+
+Na inspeção final em 900×768, o limite inferior dos controles ficou em 723,95 px
+e o diálogo em 744,95 px (janela 768 px), com todos os controles acessíveis. Trocar
+entre dois cortes sintéticos deixou somente uma fonte reproduzindo; fechar resultou
+em zero fontes ativas e retornou o foco ao botão da prévia. Velocidade 1,25× foi
+confirmada no elemento de vídeo. Uma cópia sem proxy também exibiu erro de mídia;
+o proxy sintético foi copiado para completar o teste, sem alterar o projeto original.

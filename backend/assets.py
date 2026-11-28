@@ -148,6 +148,8 @@ def asset(project, asset_id, kind):
 def validate(project, edit, check_font=True):
     if check_font:
         styled_font(project, edit["caption_style"])
+        if edit["title_layer"]["enabled"]:
+            styled_font(project, edit["title_layer"])
     layers = [(edit.get("music"), "music")] + [
         (e, None) for e in edit.get("elements", [])
     ]
@@ -201,3 +203,23 @@ def import_font(path, asset_id):
         # Saving only the project-owned import avoids ambiguous installed family names.
         font.save(path)
     return font_info(path)
+
+
+def render_font_directory(project, edit):
+    """Resolve both independent text faces into a local, versioned font cache."""
+    import shutil
+    from .store import DATA
+
+    paths = [styled_font(project, edit["caption_style"])]
+    if edit["title_layer"]["enabled"]:
+        paths.append(styled_font(project, edit["title_layer"]))
+    signature = hashlib.sha256(
+        "|".join(f"{p}:{p.stat().st_mtime_ns}" for p in paths).encode()
+    ).hexdigest()[:24]
+    folder = DATA / "cache" / "render-fonts" / signature
+    folder.mkdir(parents=True, exist_ok=True)
+    for i, path in enumerate(paths):
+        target = folder / f"font-{i}{path.suffix}"
+        if not target.exists():
+            shutil.copy2(path, target)
+    return folder

@@ -1,5 +1,15 @@
 # Leonida Clip Studio
 
+## Novidades 0.7 — player e títulos
+
+Player compartilhado com ±5 s, volume de escuta da mistura inteira, velocidade e
+fim mantido. Títulos têm aparência/presets independentes e texto completo, com plano
+medido e avisos de limite. Entrada/saída lateral ou por máscara também funcionam no
+MP4. Central de tarefas persistente, Configurações por categorias e Exportados em
+galeria com posters sob demanda, filtros e visualizador ampliado.
+
+Operação, evidências e limitações: [docs/VERSION_07.md](docs/VERSION_07.md).
+
 ## Novidades 0.6 — revisão e edição visual
 
 Revisão e enquadramento ampliados, ferramentas ajustáveis, títulos independentes

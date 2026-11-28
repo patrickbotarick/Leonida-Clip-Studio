@@ -8,6 +8,7 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import { NotificationBus, Notice } from "./notificationBus";
+import { createPortal } from "react-dom";
 const Context = createContext<NotificationBus | null>(null);
 export function useNotifications() {
   const bus = useContext(Context);
@@ -84,20 +85,39 @@ export function NotificationsProvider({
   children: React.ReactNode;
 }) {
   const [bus] = useState(() => new NotificationBus());
+  const [layer, setLayer] = useState<Element>(document.body);
+  useEffect(() => {
+    const update = () =>
+      setLayer(document.querySelector("dialog[open]") ?? document.body);
+    const observer = new MutationObserver(update);
+    observer.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["open"],
+    });
+    update();
+    return () => observer.disconnect();
+  }, []);
   const items = useSyncExternalStore(bus.subscribe, bus.snapshot);
   return (
     <Context.Provider value={bus}>
       {children}
-      <aside
-        className="notification-rail"
-        aria-label="Notificações"
-        aria-live="polite"
-        aria-relevant="additions text"
-      >
-        {items.map((notice) => (
-          <NoticeCard key={notice.id} notice={notice} bus={bus} />
-        ))}
-      </aside>
+      {createPortal(
+        <aside
+          className="notification-rail"
+          aria-label="Notificações"
+          aria-live="polite"
+          aria-relevant="additions text"
+        >
+          {items.map((notice) => (
+            <NoticeCard key={notice.id} notice={notice} bus={bus} />
+          ))}
+        </aside>,
+        layer,
+      )}
     </Context.Provider>
   );
 }
+
+export { TaskCenter } from "./TaskCenter";

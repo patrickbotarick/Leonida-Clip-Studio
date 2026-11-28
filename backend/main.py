@@ -448,6 +448,25 @@ def export_file(key: str, job_id: str, name: str, download: bool = True):
     )
 
 
+@app.get("/api/projects/{key}/exports/{job_id}/{name}/poster")
+def export_poster(key: str, job_id: str, name: str):
+    response = export_file(key, job_id, name, False)
+    path = Path(response.path)
+    if path.suffix != ".mp4":
+        raise HTTPException(400, "Poster requer vídeo validado.")
+    import hashlib
+
+    signature = hashlib.sha256(
+        f"{name}:{path.stat().st_size}:{path.stat().st_mtime_ns}".encode()
+    ).hexdigest()[:24]
+    poster = path.parent / f"poster-{signature}.jpg"
+    if not poster.exists():
+        media.ffmpeg(
+            ["-ss", "0", "-i", path, "-frames:v", "1", "-vf", "scale=360:-2", poster]
+        )
+    return FileResponse(poster, media_type="image/jpeg")
+
+
 @app.get("/api/jobs")
 def jobs():
     return all_rows("jobs")[:200]

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from "react";
-import { CaptionStyle, clamp, Edit, frames, Layout, Project } from "./domain";
+import { CaptionStyle, Edit, frames, Layout, Project } from "./domain";
 import { textRect, Rect } from "./interaction";
 import { useCaptionPlan, drawCaption } from "./CaptionLayout";
 import { useProjectFont } from "./MediaTools";
@@ -60,77 +60,6 @@ function projected(
     ctx.restore();
   }
 }
-function textLayer(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  style: CaptionStyle,
-  currentWord?: string,
-  progress = 0,
-) {
-  const half = Math.min(style.width / 2, 0.5 - style.margin),
-    x = clamp(style.x, style.margin + half, 1 - style.margin - half) * 1080;
-  const columns = Math.max(5, Math.floor((1080 * style.width) / style.size));
-  const lines: string[] = [];
-  for (const paragraph of text.split("\n")) {
-    let line = "";
-    for (const word of paragraph.split(/\s+/)) {
-      if (line.length + word.length + 1 > columns && line) {
-        lines.push(line);
-        line = "";
-      }
-      line += (line ? " " : "") + word;
-    }
-    lines.push(line);
-  }
-  ctx.font = `${style.size}px "${style.font}"`;
-  ctx.textBaseline = "middle";
-  ctx.lineJoin = "round";
-  ctx.lineWidth = style.outline * 2;
-  ctx.strokeStyle = style.outline_color;
-  const group = currentWord
-    ? Math.max(
-        0,
-        Math.floor(
-          lines.findIndex((line) => line.includes(currentWord.trim())) /
-            style.lines,
-        ),
-      )
-    : Math.min(
-        Math.ceil(lines.length / style.lines) - 1,
-        Math.floor(progress * Math.ceil(lines.length / style.lines)),
-      );
-  const shown = lines.slice(group * style.lines, (group + 1) * style.lines);
-  const lh = style.size * 1.2,
-    halfHeight = Math.min(0.45, (shown.length * lh) / 2 / 1920),
-    y =
-      clamp(style.y, style.margin + halfHeight, 1 - style.margin - halfHeight) *
-      1920;
-  shown.forEach((line, i) => {
-    const at = y + (i - (shown.length - 1) / 2) * lh,
-      w = ctx.measureText(line).width;
-    if (style.background) {
-      ctx.fillStyle = `rgba(16,19,26,${style.background_opacity ?? 1})`;
-      ctx.fillRect(x - w / 2 - 12, at - lh / 2, w + 24, lh);
-    }
-    ctx.textAlign = "center";
-    ctx.fillStyle = style.color;
-    ctx.strokeText(line, x, at);
-    ctx.fillText(line, x, at);
-    if (currentWord) {
-      const idx = line.indexOf(currentWord.trim());
-      if (idx >= 0) {
-        ctx.textAlign = "left";
-        ctx.fillStyle = style.highlight;
-        ctx.fillText(
-          currentWord.trim(),
-          x - w / 2 + ctx.measureText(line.slice(0, idx)).width,
-          at,
-        );
-      }
-    }
-  });
-}
-
 export function Composition({
   project,
   edit,
@@ -161,6 +90,12 @@ export function Composition({
     edit.caption_style.italic,
   );
   const { plan } = useCaptionPlan(project, edit);
+  useProjectFont(
+    project,
+    edit.title_layer.font ?? "Arial",
+    edit.title_layer.bold,
+    edit.title_layer.italic,
+  );
   const local = useRef<HTMLCanvasElement>(null);
   const canvas = canvasRef ?? local;
   useEffect(() => {
@@ -284,8 +219,12 @@ export function Composition({
         const page = plan?.pages.find((p) => p.start <= now && now < p.end);
         if (page) drawCaption(ctx, page, edit.caption_style, now);
         const t = edit.title_layer;
-        if (t.enabled && t.start <= now && now < t.end)
-          textLayer(ctx, t.text, { ...edit.caption_style, ...t, lines: 3 });
+        if (t.enabled && t.start <= now && now < t.end) {
+          const titlePage = plan?.title_pages?.find(
+            (p) => p.start <= now && now < p.end,
+          );
+          if (titlePage) drawCaption(ctx, titlePage, t as CaptionStyle, now);
+        }
         if (guides) {
           const m = edit.caption_style.margin;
           ctx.setLineDash([10, 10]);

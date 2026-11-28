@@ -331,7 +331,7 @@ def execute(job_id):
         cut.update(
             render_preview=name,
             render_preview_version=edit["version"],
-            render_engine_version=6,
+            render_engine_version=7,
             render_preview_offset=offset,
         )
     elif kind == "clip-thumbnails":

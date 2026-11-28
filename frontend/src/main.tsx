@@ -14,3 +14,5 @@ import "./ux.css";
 
 import "./library.css";
 import "./revision.css";
+
+import "./next.css";

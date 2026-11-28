@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, Cut, Edit, Project, stamp } from "./domain";
 import { Composition } from "./Composition";
+import { PlayerControls } from "./PlayerControls";
 import { PreviewMixer } from "./MediaTools";
 
 export function Dialog({
@@ -73,7 +74,8 @@ export function ClipReview({
     [edit, setEdit] = useState<Edit | null>(null),
     [at, setAt] = useState(0),
     [playing, setPlaying] = useState(false),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [monitor, setMonitor] = useState(1);
   const video = useRef<HTMLVideoElement>(null),
     extra = useRef<HTMLVideoElement>(null),
     media = useRef<Record<string, HTMLVideoElement | HTMLImageElement>>({});
@@ -146,6 +148,7 @@ export function ClipReview({
                 cutStart={cut.start}
                 at={at}
                 playing={playing}
+                monitor={monitor}
                 source={video.current}
                 extraRef={extra}
                 elementMedia={media}
@@ -153,6 +156,7 @@ export function ClipReview({
             </>
           )}
           <video
+            key={cut.id}
             ref={video}
             className="source-audio"
             src={`/api/projects/${project.id}/files/${project.preview}`}
@@ -163,49 +167,19 @@ export function ClipReview({
               setAt(e.currentTarget.currentTime);
               if (e.currentTarget.currentTime >= cut.end) {
                 e.currentTarget.pause();
-                seek(cut.start);
+                seek(cut.end);
               }
             }}
           />
-          <div className="review-controls">
-            <button
-              onClick={() => {
-                if (!video.current) return;
-                if (video.current.paused) {
-                  if (at >= cut.end) seek(cut.start);
-                  void video.current.play();
-                } else video.current.pause();
-              }}
-            >
-              {playing ? "Pausar" : "Reproduzir"}
-            </button>
-            <span>
-              {stamp(Math.max(0, at - cut.start))} /{" "}
-              {stamp(cut.end - cut.start)}
-            </span>
-            <label>
-              Velocidade
-              <select
-                defaultValue="1"
-                onChange={(e) => {
-                  if (video.current)
-                    video.current.playbackRate = +e.target.value;
-                }}
-              >
-                {[0.5, 0.75, 1, 1.25, 1.5, 2].map((v) => (
-                  <option key={v}>{v}</option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <input
-            aria-label="Posição relativa no corte"
-            type="range"
-            min="0"
-            max={cut.end - cut.start}
-            step=".05"
-            value={Math.max(0, Math.min(cut.end - cut.start, at - cut.start))}
-            onChange={(e) => seek(cut.start + +e.target.value)}
+          <PlayerControls
+            key={cut.id}
+            media={video}
+            at={at}
+            start={cut.start}
+            end={cut.end}
+            seek={seek}
+            monitor={monitor}
+            setMonitor={setMonitor}
           />
           <small>
             Prévia aproximada do navegador · confira efeitos no render fiel ou
@@ -223,12 +197,15 @@ export function ClipReview({
               : "Sinais de fala/áudio"}
           </p>
           <h4>Prioridade de revisão: {cut.score.toFixed(0)}/100</h4>
-          <p>{cut.criteria}</p>
+          <details>
+            <summary>Critérios detalhados</summary>
+            <p>{cut.criteria}</p>
+          </details>
           <p>
             Duração {stamp(cut.end - cut.start)} · Original {stamp(cut.start)} →{" "}
             {stamp(cut.end)}
           </p>
-          <details open>
+          <details>
             <summary>Transcrição e contexto do trecho</summary>
             <p>{edit?.captions.map((b) => b.text).join(" ") || cut.excerpt}</p>
           </details>
@@ -284,19 +261,55 @@ export function ExportReview({
   src,
   title,
   close,
+  information,
 }: {
+  information?: React.ReactNode;
   src: string;
   title: string;
   close: () => void;
 }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [at, setAt] = useState(0),
+    [duration, setDuration] = useState(0),
+    [monitor, setMonitor] = useState(1);
   return (
     <Dialog
       title={`Exportação final · ${title}`}
       close={close}
       className="export-review"
     >
-      <video src={src} controls autoPlay playsInline />
-      <p>Arquivo MP4 exportado, sem aproximação da composição.</p>
+      <div className="export-view-grid">
+        <div className="export-media">
+          <video
+            ref={video}
+            src={src}
+            playsInline
+            preload="metadata"
+            onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
+            onTimeUpdate={(e) => setAt(e.currentTarget.currentTime)}
+          />
+          <PlayerControls
+            media={video}
+            at={at}
+            start={0}
+            end={duration}
+            seek={(t) => {
+              if (video.current) video.current.currentTime = t;
+              setAt(t);
+            }}
+            monitor={monitor}
+            setMonitor={(v) => {
+              setMonitor(v);
+              if (video.current) video.current.volume = v;
+            }}
+          />
+        </div>
+        <section className="review-information">
+          <h3>{title}</h3>
+          {information}
+          <p>Arquivo MP4 exportado, sem aproximação da composição.</p>
+        </section>
+      </div>
     </Dialog>
   );
 }

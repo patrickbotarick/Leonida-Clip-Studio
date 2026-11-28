@@ -1,3 +1,13 @@
+## Entrega 0.7 — 28/11/2026
+
+Implementação integrada ao modelo 0.6, sem nova instalação. Player compartilhado,
+título independente com plano completo, animações ASS laterais/máscaras, central
+de tarefas, categorias globais e galeria de exportações. Render e download reais
+em mídia sintética; não se alteraram projetos pessoais para esse teste. Backup
+SQLite local antes de ampliar os presets. Testes/evidências e pendências em VERSION_07.md.
+Zoom nativo 125% permanece sem confirmação automatizada. Prévia do navegador
+continua aproximada na rasterização; plano e fonte usados são compartilhados.
+
 # Entrega 0.6 — 28/11/2026
 
 Base main ab80c55eb3a23d6ed97782501f4466ab482fad3b; nenhum AGENTS.md encontrado.
@@ -328,3 +338,8 @@ UX_REFERENCE.md. Dados e mídias de validação não são versionados.
   depende de suporte do yt-dlp/servidor. Arquivos completos concluídos são mantidos.
 - Proxies, cópias, PCM e bibliotecas GPU usam disco. CPU continua disponível.
 - YouTube pode alterar o extrator ou negar conteúdo; erros/nova tentativa ficam no histórico.
+
+Validação técnica 0.7: build/typecheck; 13 testes Node; suíte completa de 111 testes
+Python aprovada com diretório temporário curto e isolado fora do sandbox. Os três
+casos de biblioteca que falharam no sandbox passaram nessa execução. Ruff (F) nos
+arquivos alterados e diff conferidos. Nenhuma dependência nova foi instalada.

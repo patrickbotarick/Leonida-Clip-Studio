@@ -1,3 +1,14 @@
+## Roteiro 0.7
+
+Abra uma prévia: use ±5 s, mute, velocidade e fim do corte; troque corte e feche.
+Em Título, escolha fonte diferente da legenda, estilo, quebras e animação lateral/
+máscara. Salve, reabra e use undo/redo. Exporte e compare entrada/meio/saída do MP4.
+Acompanhe a central ao navegar, recarregar e abrir diálogo; teste cancelamento e
+retomada numa cópia sintética. Configurações contém categorias globais; Exportados
+permite filtrar projetos/estado/formato, visualizar MP4 e abrir a revisão atual.
+Confira 1920×1080, 1366×768, janela estreita e zoom nativo 125%. O último teste
+continua manual, conforme limitações em VERSION_07.md.
+
 # Primeiro teste com seu vídeo
 
 ## Fluxo 0.6 — validar em uma cópia descartável

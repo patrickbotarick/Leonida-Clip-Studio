@@ -67,11 +67,6 @@ def ass_document(edit, start, end, project=None):
     edit = editing.Edit.model_validate(edit).model_dump()
     st = edit["caption_style"]
     title = dict(edit["title_layer"])
-    # Preserve all title text while fitting even deliberately narrow/large settings.
-    while title["size"] > 20 and len(wrap(title["text"], title)) * title[
-        "size"
-    ] * 1.2 > 1920 * (1 - 2 * st["margin"]):
-        title["size"] -= 1
     header = "[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 2\nScaledBorderAndShadow: yes\n"
     header += "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
     for name, style in [
@@ -86,43 +81,6 @@ def ass_document(edit, start, end, project=None):
         header += f"Style: {name},{st['font']},{style['size']},{ass_color(style['color'])},{ass_color(st['highlight'])},{outline_color},&H{alpha:02X}1A1310,0,0,0,0,100,100,0,0,{3 if title_box else 1},{st['outline']},0,5,30,30,30,1\n"
     header += "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     events = []
-
-    def event(a, b, name, text, style):
-        a, b = max(a, start), min(b, end)
-        if a >= b or not text.strip():
-            return
-        half = min(style["width"] / 2, 0.5 - st["margin"])
-        x = max(st["margin"] + half, min(1 - st["margin"] - half, style["x"]))
-        half_height = min(
-            0.45, (text.count("\\N") + 1) * style["size"] * 1.2 / 2 / 1920
-        )
-        y = max(
-            st["margin"] + half_height, min(1 - st["margin"] - half_height, style["y"])
-        )
-        animation = ""
-        if name == "Caption":
-            mode = st.get("animation", "none")
-            ms = min(
-                round(st.get("animation_duration", 0.18) * 1000),
-                max(1, round((b - a) * 500)),
-            )
-            intensity = st.get("animation_intensity", 0.5)
-            if mode == "fade":
-                animation = f"\\fad({ms},{ms})"
-            elif mode == "pop":
-                scale = round(100 - 15 * intensity)
-                animation = f"\\fscx{scale}\\fscy{scale}\\t(0,{ms},\\fscx100\\fscy100)"
-            elif mode == "rise":
-                animation = f"\\move({round(x * 1080)},{round(y * 1920 + 50 * intensity)},{round(x * 1080)},{round(y * 1920)},0,{ms})"
-        position = (
-            ""
-            if name == "Caption" and st.get("animation") == "rise"
-            else f"\\pos({round(x * 1080)},{round(y * 1920)})"
-        )
-        pos = f"{{\\an5{position}{animation}}}"
-        events.append(
-            f"Dialogue: {1 if name == 'Title' else 0},{ass_time(a - start)},{ass_time(b - start)},{name},,0,0,0,,{pos}{text}\n"
-        )
 
     planned = caption_layout.plan(project or {}, edit)
     if planned["warnings"]:
@@ -146,13 +104,67 @@ def ass_document(edit, start, end, project=None):
             return
         alpha = round(255 * (1 - opacity))
         tag = f"{{\\an7\\pos({x:.3f},{y:.3f})\\p1\\bord{border}\\shad0\\1c{ass_color(color)}&\\3c{ass_color(border_color)}&\\1a&H{alpha:02X}&\\3a&H{alpha:02X}&{animation}}}"
+        tag = motion(tag[:-1], x, y, box, phase, st, b - a) + "}"
         events.append(
             f"Dialogue: {layer},{ass_time(a - start)},{ass_time(b - start)},Caption,,0,0,0,,{tag}{path}{{\\p0}}\n"
         )
 
+    def motion(tag, x, y, box, phase, style, duration):
+        effect = (
+            style.get("animation_in" if phase == "in" else "animation_out", "none")
+            if phase != "middle"
+            else "none"
+        )
+        ms = max(1, round(duration * 1000))
+        if effect.startswith("slide"):
+            dx = style.get("animation_distance", 100) * (
+                -1 if effect == "slide-left" else 1
+            )
+            left, right = (x + dx, x) if phase == "in" else (x, x + dx)
+            import re
+
+            tag = re.sub(
+                r"\\pos\([^)]*\)",
+                lambda _: f"\\move({left:.3f},{y:.3f},{right:.3f},{y:.3f},0,{ms})",
+                tag,
+            )
+        if effect.startswith("mask"):
+            l, t, r, b = (
+                box["x"] - 16,
+                box["y"] - 16,
+                box["x"] + box["w"] + 16,
+                box["y"] + box["h"] + 16,
+            )
+            full = f"{l:.3f},{t:.3f},{r:.3f},{b:.3f}"
+            edge = l if effect == "mask-left" else r
+            empty = f"{edge:.3f},{t:.3f},{edge:.3f},{b:.3f}"
+            first, last = (empty, full) if phase == "in" else (full, empty)
+            tag += f"\\clip({first})\\t(0,{ms},\\clip({last}))"
+        return tag
+
     from .vectors import shape_path
 
-    for page in planned["pages"]:
+    phases = []
+    for original in planned["pages"] + planned.get("title_pages", []):
+        style = title if original["block_id"] == "title" else edit["caption_style"]
+        if (
+            style.get("animation_in", "none") != "none"
+            or style.get("animation_out", "none") != "none"
+        ):
+            d = min(
+                style["animation_duration"], (original["end"] - original["start"]) / 2
+            )
+            for a, b, phase in [
+                (original["start"], original["start"] + d, "in"),
+                (original["start"] + d, original["end"] - d, "middle"),
+                (original["end"] - d, original["end"], "out"),
+            ]:
+                if b > a:
+                    phases.append((dict(original, start=a, end=b), phase))
+        else:
+            phases.append((original, "middle"))
+    for page, phase in phases:
+        st = title if page["block_id"] == "title" else edit["caption_style"]
         a, b = page["start"], page["end"]
         if b <= start or a >= end:
             continue
@@ -197,7 +209,11 @@ def ass_document(edit, start, end, project=None):
                         if a < w[k] < b
                     }
                 )
-                if st["karaoke"] and mode == "none" and not page["approximate"]
+                if st["karaoke"]
+                and mode == "none"
+                and st.get("animation_in", "none") == "none"
+                and st.get("animation_out", "none") == "none"
+                and not page["approximate"]
                 else [a, b]
             )
             for left, right in zip(boundaries, boundaries[1:]):
@@ -210,7 +226,7 @@ def ass_document(edit, start, end, project=None):
                         + escape(w["text"])
                         for w in line["words"]
                     )
-                tag = f"\\an7\\pos({line['x']:.3f},{top:.3f})\\fs{page['font_size']}\\fsp{st['letter_spacing']}\\b{-1 if st['bold'] else 0}\\i{-1 if st['italic'] else 0}\\bord{st['outline']}\\3c{ass_color(st['outline_color'])}&"
+                tag = f"\\fn{st['font']}\\c{ass_color(st['color'])}&\\an7\\pos({line['x']:.3f},{top:.3f})\\fs{page['font_size']}\\fsp{st['letter_spacing']}\\b{-1 if st['bold'] else 0}\\i{-1 if st['italic'] else 0}\\bord{st['outline']}\\3c{ass_color(st['outline_color'])}&"
                 if mode == "pop":
                     scale = 100 - 15 * st["animation_intensity"]
                     tag += f"\\fscx{scale}\\fscy{scale}\\t(0,{ms},\\fscx100\\fscy100)"
@@ -219,18 +235,11 @@ def ass_document(edit, start, end, project=None):
                         f"\\pos({line['x']:.3f},{top:.3f})",
                         f"\\move({line['x']:.3f},{top + 50 * st['animation_intensity']:.3f},{line['x']:.3f},{top:.3f},0,{ms})",
                     )
+                tag = motion(tag, line["x"], top, box, phase, st, b - a)
+                tag += f"\\alpha&H{round(255 * (1 - st.get('opacity', 1))):02X}&"
                 events.append(
                     f"Dialogue: 11,{ass_time(max(left, start) - start)},{ass_time(min(right, end) - start)},Caption,,0,0,0,,{{{tag}{animation}}}{text}\n"
                 )
-    if title["enabled"]:
-        title_style = dict(st, **title)
-        event(
-            title["start"],
-            title["end"],
-            "Title",
-            escape("\n".join(wrap(title["text"], title_style))),
-            title_style,
-        )
     return header + "".join(events)
 
 
@@ -356,8 +365,8 @@ def graph(
     if subtitles:
         path = Path(subtitles).as_posix().replace(":", "\\:").replace("'", "'\\\\''")
         fontdir = (
-            assets.font_file(project, edit["caption_style"]["font"])
-            .parent.as_posix()
+            assets.render_font_directory(project, edit)
+            .as_posix()
             .replace(":", "\\:")
             .replace("'", "'\\\\''")
         )

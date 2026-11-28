@@ -72,6 +72,14 @@ class CaptionStyle(Strict):
     margin: float = Field(default=0.05, ge=0.02, le=0.15)
     karaoke: bool = True
     animation: str = Field(default="none", pattern="^(none|fade|pop|rise)$")
+    animation_in: str = Field(
+        default="none", pattern="^(none|slide-left|slide-right|mask-left|mask-right)$"
+    )
+    animation_out: str = Field(
+        default="none", pattern="^(none|slide-left|slide-right|mask-left|mask-right)$"
+    )
+    animation_distance: float = Field(default=100, ge=0, le=1080)
+    opacity: float = Field(default=1, ge=0, le=1)
     animation_duration: float = Field(default=0.18, ge=0.05, le=0.6)
     animation_intensity: float = Field(default=0.5, ge=0, le=1)
     bold: bool = False
@@ -94,15 +102,20 @@ class CaptionStyle(Strict):
     def migrate_style(cls, value):
         if isinstance(value, dict):
             value = dict(value)
-            value["lines"] = min(2, value.get("lines", 2))
+            value["lines"] = min(
+                12 if cls.__name__ == "TitleLayer" else 2,
+                value.get("lines", 4 if cls.__name__ == "TitleLayer" else 2),
+            )
             if "box_kind" not in value:
                 value["box_kind"] = "rectangle" if value.get("background") else "none"
         return value
 
 
-class TitleLayer(Strict):
+class TitleLayer(CaptionStyle):
     enabled: bool = False
-    text: str = Field(default="", max_length=300)
+    lines: int = Field(default=4, ge=1, le=12)
+    karaoke: bool = False
+    text: str = Field(default="", max_length=1000)
     start: float = Field(default=0, ge=0)
     end: float = Field(default=3, gt=0)
     x: float = Field(default=0.5, ge=0.1, le=0.9)
@@ -194,6 +207,24 @@ class Edit(Strict):
     @model_validator(mode="before")
     @classmethod
     def migrate_layers(cls, value):
+        if (
+            isinstance(value, dict)
+            and isinstance(value.get("title_layer"), dict)
+            and "font" not in value["title_layer"]
+        ):
+            value = dict(value)
+            caption = CaptionStyle.model_validate(
+                value.get("caption_style", {})
+            ).model_dump()
+            original = value["title_layer"]
+            value["title_layer"] = {
+                **caption,
+                **original,
+                "lines": 4,
+                "karaoke": False,
+                "animation": "none",
+                "box_kind": "rectangle" if original.get("background", True) else "none",
+            }
         if isinstance(value, dict) and value.get("extra_video"):
             value = dict(value)
             if not value.get("elements"):

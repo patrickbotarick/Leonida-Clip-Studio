@@ -8,7 +8,7 @@ from functools import lru_cache
 from PIL import ImageFont
 from . import assets
 
-VERSION = 2
+VERSION = 3
 
 
 def plan(project, edit):
@@ -17,7 +17,36 @@ def plan(project, edit):
     key = json.dumps(
         dict(style=style, blocks=edit["captions"]), ensure_ascii=False, sort_keys=True
     )
-    return _plan(str(path), path.stat().st_mtime_ns, key)
+    result = dict(_plan(str(path), path.stat().st_mtime_ns, key))
+    title = edit["title_layer"]
+    result["title_pages"] = []
+    if title["enabled"] and title["text"].strip():
+        title_path = assets.styled_font(project, title)
+        title_key = json.dumps(
+            dict(
+                style=title,
+                full=True,
+                blocks=[
+                    dict(
+                        id="title",
+                        start=title["start"],
+                        end=title["end"],
+                        text=title["text"],
+                        words=[],
+                        word_valid=False,
+                    )
+                ],
+            ),
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+        planned = _plan(str(title_path), title_path.stat().st_mtime_ns, title_key)
+        result["key"] = hashlib.sha256(
+            (result["key"] + planned["key"]).encode()
+        ).hexdigest()
+        result["title_pages"] = planned["pages"]
+        result["warnings"] = result["warnings"] + planned["warnings"]
+    return result
 
 
 @lru_cache(maxsize=64)
@@ -96,9 +125,28 @@ def _plan(path, stamp, key):
             )
             and all(a["end"] <= b["start"] + 0.001 for a, b in zip(words, words[1:]))
         )
-        chunks = [
-            lines[i : i + style["lines"]] for i in range(0, len(lines), style["lines"])
-        ]
+        if data.get("full"):
+            if len(lines) > style["lines"] or len(lines) * size * style.get(
+                "line_spacing", 1.2
+            ) > 1920 * (1 - 2 * style["margin"]):
+                if style.get("auto_size") and size > style["min_size"]:
+                    smaller = dict(data, style=dict(style, size=size - 1))
+                    return _plan(
+                        path,
+                        stamp,
+                        json.dumps(smaller, ensure_ascii=False, sort_keys=True),
+                    )
+                warnings.append(
+                    "Título completo não cabe no limite de linhas/altura. Aumente a caixa ou reduza o tamanho mínimo."
+                )
+        chunks = (
+            [lines]
+            if data.get("full")
+            else [
+                lines[i : i + style["lines"]]
+                for i in range(0, len(lines), style["lines"])
+            ]
+        )
         weights = [
             sum(len(tokens[j]) for line in chunk for j in line) for chunk in chunks
         ]
@@ -203,7 +251,7 @@ def _plan(path, stamp, key):
                     box=dict(
                         x=cx - box_width / 2, y=cy - height / 2, w=box_width, h=height
                     ),
-                    approximate=not valid,
+                    approximate=False if data.get("full") else not valid,
                     overflow=overflow,
                 )
             )

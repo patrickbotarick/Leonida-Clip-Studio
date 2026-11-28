@@ -26,6 +26,7 @@ import {
   stamp,
   Template,
 } from "./domain";
+import { CaptionAppearance } from "./CaptionAppearance";
 import { Composition } from "./Composition";
 import { MediaTools, PreviewMixer, useProjectFont } from "./MediaTools";
 
@@ -629,7 +630,7 @@ export function Editor({
               aria-label="Prévia fiel da composição"
             >
               {project.suggestions.find((c) => c.id === cutId)
-                ?.render_engine_version !== 6 ||
+                ?.render_engine_version !== 7 ||
               project.suggestions.find((c) => c.id === cutId)
                 ?.render_preview_version !== e.version ||
               serialize(doc) !== saved.current ||
@@ -1101,6 +1102,7 @@ export function Editor({
             )}
             {tool === "Título" && (
               <>
+                <h3>Conteúdo</h3>
                 <label className="check">
                   <input
                     type="checkbox"
@@ -1159,44 +1161,13 @@ export function Editor({
                     />
                   </label>
                 </div>
-                {(["x", "y", "width", "size"] as const).map((k) => (
-                  <label key={k}>
-                    {
-                      {
-                        x: "Posição X",
-                        y: "Posição Y",
-                        width: "Largura",
-                        size: "Tamanho",
-                      }[k]
-                    }
-                    <input
-                      type="range"
-                      min={k === "size" ? 20 : k === "width" ? 0.2 : 0.1}
-                      max={k === "size" ? 100 : k === "width" ? 0.9 : 0.9}
-                      step={k === "size" ? 1 : 0.01}
-                      value={t[k]}
-                      onChange={(ev) => titleProps({ [k]: +ev.target.value })}
-                    />
-                  </label>
-                ))}
-                <label>
-                  Cor
-                  <input
-                    type="color"
-                    value={t.color}
-                    onChange={(ev) => titleProps({ color: ev.target.value })}
-                  />
-                </label>
-                <label className="check">
-                  <input
-                    type="checkbox"
-                    checked={t.background}
-                    onChange={(ev) =>
-                      titleProps({ background: ev.target.checked })
-                    }
-                  />{" "}
-                  Fundo para leitura
-                </label>
+                <CaptionAppearance
+                  title
+                  project={project}
+                  edit={e}
+                  change={edit}
+                  refresh={onRefresh}
+                />
               </>
             )}
             {tool === "Legendas" && (

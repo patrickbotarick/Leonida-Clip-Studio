@@ -1,9 +1,21 @@
-# Pendências — personalização do título
+# Entrega 0.7 — UI/UX e texto
 
-- [ ] Ampliar a personalização do título exibido no vídeo para oferecer os recursos
+- [x] Player compartilhado, monitoração da mistura e diálogo reorganizado.
+- [x] Estilo/plano/presets de título independentes, sem paginação temporal.
+- [x] Entrada/saída lateral e por máscara no canvas e ASS.
+- [x] Central de tarefas por ID e apresentação em diálogos nativos.
+- [x] Configurações globais por categorias e Exportados em galeria.
+- [x] Build, regressões e render/download reais.
+- [ ] Conferir zoom nativo a 125% manualmente; automação não confirmou alteração.
+
+Evidências e limites em [VERSION_07.md](VERSION_07.md).
+
+# Concluído 0.7 — personalização do título
+
+- [x] Ampliar a personalização do título exibido no vídeo para oferecer os recursos
   das legendas: fonte, negrito/itálico, cores, contorno, fundo, opacidade, borda e
   animação. Corrigir também largura, tamanho e quebra de linhas, mantendo coerência
-  entre prévia e render final. Pendência registrada; não implementada nesta revisão.
+  entre prévia e render final. Implementado na 0.7; plano completo independente e avisos de limite.
 
 # Entrega 0.6 — revisão e legendas
 
