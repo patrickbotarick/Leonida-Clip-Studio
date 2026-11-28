@@ -180,7 +180,10 @@ def diagnostics():
             )
     except Exception:
         ollama_runtime = []
+    from .diagnostics import quick
+
     return dict(
+        checks=quick(),
         ollama_runtime=[
             dict(name=m.get("name"), size_vram=m.get("size_vram"), size=m.get("size"))
             for m in ollama_runtime
@@ -193,6 +196,14 @@ def diagnostics():
         free_gb=round(shutil.disk_usage(DATA).free / 1024**3, 1),
         data_dir=str(DATA),
         recommendation="CPU int8 e base/small inicialmente. CUDA requer cuBLAS/cuDNN compatíveis; há fallback para CPU.",
+    )
+
+
+@app.get("/api/help/installation")
+def installation_help():
+    return Response(
+        (ROOT / "INSTALACAO.md").read_text(encoding="utf-8"),
+        media_type="text/plain; charset=utf-8",
     )
 
 
@@ -211,10 +222,10 @@ def ollama(address: str = "http://127.0.0.1:11434"):
 
 @app.get("/api/projects")
 def projects():
-    return [
-        {k: p.get(k) for k in ("id", "name", "created", "status", "meta")}
-        for p in all_rows("projects")
-    ]
+    from .library import summary
+
+    tasks = all_rows("jobs")
+    return [summary(p, tasks) for p in all_rows("projects")]
 
 
 @app.post("/api/import")
@@ -229,6 +240,8 @@ async def import_video(request: Request, filename: str):
     project = dict(
         id=key,
         name=name[:240],
+        original_name=name,
+        source_kind="file",
         source=str(source),
         workspace=str(directory),
         status="uploading",
@@ -259,7 +272,16 @@ async def import_video(request: Request, filename: str):
 @app.get("/api/projects/{key}")
 def project(key: str):
     p = get("projects", key)
+    from .library import safe
+
+    for a in p.get("assets", []):
+        path = project_dir(key) / a.get("file", "__missing__")
+        a["available"] = safe(path, DATA) and path.is_file()
     for c in p.get("suggestions", []):
+        if c.get("edit"):
+            from .editing import document
+
+            c["edit"] = document(p, c)
         if "history" in c:
             c["history"] = {k: len(v) for k, v in c["history"].items()}
     return p
@@ -350,6 +372,8 @@ def review(key: str, cut_id: str, edit: Review):
     if not cut:
         raise HTTPException(404)
     cut.update(edit.model_dump())
+    if p.get("editorial") != "completed":
+        p["editorial"] = "in_review"
     return put("projects", p)
 
 
@@ -456,6 +480,9 @@ def resume(key: str):
 from .studio import router as studio_router
 
 app.include_router(studio_router)
+from .library import router as library_router
+
+app.include_router(library_router)
 
 if (ROOT / "frontend" / "dist").is_dir():
     app.mount(

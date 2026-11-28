@@ -140,6 +140,7 @@ export function Composition({
   canvasRef,
   extraVideo,
   cutStart = 0,
+  elementMedia,
 }: {
   project: Project;
   edit: Edit;
@@ -150,6 +151,7 @@ export function Composition({
   canvasRef?: React.RefObject<HTMLCanvasElement | null>;
   extraVideo?: HTMLVideoElement | null;
   cutStart?: number;
+  elementMedia?: Record<string, HTMLVideoElement | HTMLImageElement>;
 }) {
   useProjectFont(project, edit.caption_style.font);
   const local = useRef<HTMLCanvasElement>(null);
@@ -188,41 +190,75 @@ export function Composition({
           ctx.fillRect(0, 0, 1080, 1920);
         }
         const now = video?.currentTime ?? at;
-        const layer = edit.extra_video;
-        if (
-          layer &&
-          extraVideo &&
-          extraVideo.readyState >= 2 &&
-          now - cutStart >= layer.clip_start &&
-          now - cutStart < layer.clip_start + layer.duration &&
-          now - cutStart - layer.clip_start <
-            extraVideo.duration - layer.source_start
-        ) {
+        const tracks = new Map(
+          (edit.tracks ?? []).map((t, i) => [t.id, { ...t, order: i }]),
+        );
+        for (const layer of [...(edit.elements ?? [])].sort(
+          (a, b) =>
+            (tracks.get(a.track_id)?.order ?? 0) -
+            (tracks.get(b.track_id)?.order ?? 0),
+        )) {
+          const media = elementMedia?.[layer.id];
+          if (
+            !media ||
+            !layer.visible ||
+            !tracks.get(layer.track_id)?.visible ||
+            now - cutStart < layer.clip_start ||
+            now - cutStart >= layer.clip_start + layer.duration
+          )
+            continue;
+          const sw =
+              media instanceof HTMLVideoElement
+                ? media.videoWidth
+                : media.naturalWidth,
+            sh =
+              media instanceof HTMLVideoElement
+                ? media.videoHeight
+                : media.naturalHeight;
+          if (!sw || !sh) continue;
           const x = layer.x * 1080,
             y = layer.y * 1920,
             w = layer.w * 1080,
             h = layer.h * 1920;
           const factor =
-            layer.fit === "cover"
-              ? Math.max(w / extraVideo.videoWidth, h / extraVideo.videoHeight)
-              : Math.min(w / extraVideo.videoWidth, h / extraVideo.videoHeight);
-          const dw = extraVideo.videoWidth * factor,
-            dh = extraVideo.videoHeight * factor;
+              layer.fit === "cover"
+                ? Math.max(w / sw, h / sh)
+                : Math.min(w / sw, h / sh),
+            dw = sw * factor,
+            dh = sh * factor;
           ctx.save();
           ctx.beginPath();
           ctx.rect(x, y, w, h);
           ctx.clip();
-          ctx.fillStyle = "#000";
-          ctx.fillRect(x, y, w, h);
-          ctx.drawImage(extraVideo, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+          ctx.drawImage(media, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
           ctx.restore();
         }
         const block = edit.captions.find((b) => b.start <= now && now < b.end);
         if (block) {
           const word =
-            edit.caption_style.karaoke && block.word_valid
+            edit.caption_style.karaoke &&
+            (edit.caption_style.animation ?? "none") === "none" &&
+            block.word_valid
               ? block.words.find((w) => w.start <= now && now < w.end)?.word
               : undefined;
+          ctx.save();
+          const elapsed = now - block.start,
+            remaining = block.end - now,
+            d = edit.caption_style.animation_duration ?? 0.18,
+            amount = edit.caption_style.animation_intensity ?? 0.5;
+          const q = clamp(elapsed / d, 0, 1),
+            mode = edit.caption_style.animation ?? "none";
+          if (mode === "fade")
+            ctx.globalAlpha = Math.min(q, clamp(remaining / d, 0, 1));
+          if (mode === "rise") ctx.translate(0, 50 * amount * (1 - q));
+          if (mode === "pop") {
+            const k = 1 - 0.15 * amount * (1 - q),
+              sx = edit.caption_style.x * 1080,
+              sy = edit.caption_style.y * 1920;
+            ctx.translate(sx, sy);
+            ctx.scale(k, k);
+            ctx.translate(-sx, -sy);
+          }
           textLayer(
             ctx,
             block.text,
@@ -230,6 +266,7 @@ export function Composition({
             word,
             (now - block.start) / (block.end - block.start),
           );
+          ctx.restore();
         }
         const t = edit.title_layer;
         if (t.enabled && t.start <= now && now < t.end)
@@ -250,6 +287,10 @@ export function Composition({
       }
       if (video && !video.paused) frame = requestAnimationFrame(paint);
     }
+    const extraMedia = Object.values(elementMedia ?? {});
+    for (const el of extraMedia)
+      for (const name of ["load", "loadeddata", "seeked"])
+        el.addEventListener(name, paint);
     poster.onload = paint;
     document.fonts.addEventListener("loadingdone", paint);
     for (const name of ["play", "timeupdate", "seeked", "loadeddata"])
@@ -257,6 +298,9 @@ export function Composition({
     paint();
     return () => {
       gone = true;
+      for (const el of extraMedia)
+        for (const name of ["load", "loadeddata", "seeked"])
+          el.removeEventListener(name, paint);
       document.fonts.removeEventListener("loadingdone", paint);
       cancelAnimationFrame(frame);
       for (const name of ["play", "timeupdate", "seeked", "loadeddata"])
@@ -286,7 +330,16 @@ export function Composition({
         const inside = (box: Rect) =>
           x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h;
         const t = edit.title_layer,
-          extra = edit.extra_video;
+          extra = [...(edit.elements ?? [])]
+            .reverse()
+            .find(
+              (e) =>
+                e.visible &&
+                edit.tracks.find((t) => t.id === e.track_id)?.visible &&
+                at - cutStart >= e.clip_start &&
+                at - cutStart < e.clip_start + e.duration &&
+                inside(e),
+            );
         onSelect?.(
           t.enabled &&
             t.start <= at &&
@@ -306,7 +359,7 @@ export function Composition({
                   at - cutStart >= extra.clip_start &&
                   at - cutStart < extra.clip_start + extra.duration &&
                   inside(extra)
-                ? "Vídeo adicional"
+                ? `element:${extra.id}`
                 : "Enquadramento",
         );
       }}

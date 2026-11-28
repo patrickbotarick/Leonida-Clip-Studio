@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api, Edit, MediaAsset, Project } from "./domain";
 
-async function upload(
+export async function upload(
   project: Project,
   kind: string,
   file: File,
@@ -14,7 +14,7 @@ async function upload(
     throw new Error((await response.json()).detail || "Falha na importação");
   return response.json();
 }
-function ImportFile({
+export function ImportFile({
   label,
   accept,
   onFile,
@@ -221,6 +221,40 @@ export function MediaTools({
           refresh();
         }}
       />
+      {kind === "audio" && (
+        <label>
+          Música já importada
+          <select
+            value={edit.music?.asset_id ?? ""}
+            onChange={(ev) => {
+              const a = project.assets?.find((a) => a.id === ev.target.value);
+              if (a)
+                change({
+                  music: {
+                    asset_id: a.id,
+                    source_start: 0,
+                    clip_start: 0,
+                    duration: Math.min(duration, a.meta.duration),
+                    volume: 0.2,
+                    fade_in: 0,
+                    fade_out: 0,
+                    loop: false,
+                  },
+                });
+              else change({ music: null });
+            }}
+          >
+            <option value="">Escolher da biblioteca local</option>
+            {project.assets
+              ?.filter((a) => a.kind === "music")
+              .map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+          </select>
+        </label>
+      )}
       {!layer ? (
         <p className="muted">
           Importe um arquivo local para posicioná-lo na timeline.
@@ -529,6 +563,7 @@ export function PreviewMixer({
   playing,
   source,
   extraRef,
+  elementMedia,
 }: {
   project: Project;
   edit: Edit;
@@ -537,6 +572,9 @@ export function PreviewMixer({
   playing: boolean;
   source: HTMLVideoElement | null;
   extraRef: React.RefObject<HTMLVideoElement | null>;
+  elementMedia?: React.RefObject<
+    Record<string, HTMLVideoElement | HTMLImageElement>
+  >;
 }) {
   const music = useRef<HTMLAudioElement>(null);
   const engine = useRef<{
@@ -603,6 +641,22 @@ export function PreviewMixer({
         else if (!playing && !el.paused) el.pause();
       } else el.pause();
     }
+    for (const layer of edit.elements ?? []) {
+      const el = elementMedia?.current[layer.id];
+      if (!(el instanceof HTMLVideoElement)) continue;
+      const local = relative - layer.clip_start,
+        track = edit.tracks.find((t) => t.id === layer.track_id);
+      const active =
+        layer.visible && track?.visible && local >= 0 && local < layer.duration;
+      const target = layer.source_start + local;
+      gain(el, active && layer.audio_enabled ? layer.volume : 0);
+      if (active) {
+        if (Number.isFinite(target) && Math.abs(el.currentTime - target) > 0.2)
+          el.currentTime = Math.max(0, target);
+        if (playing && el.paused) void el.play().catch(() => {});
+        else if (!playing) el.pause();
+      } else el.pause();
+    }
     if (playing) void context.resume();
   }, [source, at, playing, edit, project.assets, cutStart]);
   useEffect(
@@ -616,6 +670,39 @@ export function PreviewMixer({
   );
   return (
     <>
+      {elementMedia &&
+        (edit.elements ?? []).map((layer) => {
+          const asset = project.assets?.find((a) => a.id === layer.asset_id);
+          const src = `/api/projects/${project.id}/media-assets/${layer.asset_id}`;
+          return asset?.kind === "image" ? (
+            <img
+              key={layer.id}
+              ref={(el) => {
+                if (el) elementMedia.current[layer.id] = el;
+                else delete elementMedia.current[layer.id];
+              }}
+              hidden
+              src={src}
+              alt=""
+            />
+          ) : (
+            <video
+              key={layer.id}
+              ref={(el) => {
+                if (el) elementMedia.current[layer.id] = el;
+                else {
+                  const old = elementMedia.current[layer.id];
+                  if (old instanceof HTMLVideoElement) old.pause();
+                  delete elementMedia.current[layer.id];
+                }
+              }}
+              hidden
+              playsInline
+              preload="auto"
+              src={src}
+            />
+          );
+        })}
       <audio
         ref={music}
         hidden

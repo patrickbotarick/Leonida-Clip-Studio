@@ -181,6 +181,7 @@ def test_persistence_and_interrupted_job_recovery():
 
 
 def test_cancel_flag_cannot_be_lost_by_progress_update():
+    put("projects", {"id": "project"})
     job = make_job("project", "analyze", {})
     old = dict(job)
     job["cancel"] = True

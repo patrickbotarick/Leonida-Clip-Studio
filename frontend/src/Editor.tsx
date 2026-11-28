@@ -32,7 +32,9 @@ import { MediaTools, PreviewMixer, useProjectFont } from "./MediaTools";
 import { Timeline } from "./Timeline";
 import { CanvasControls } from "./CanvasControls";
 import { CaptionPanel } from "./CaptionPanel";
-import { Doc, ItemKey } from "./interaction";
+import { TemplatePreview } from "./TemplatePreview";
+import { Elements } from "./Elements";
+import { Doc, ItemKey, reanchor } from "./interaction";
 import { useNotifications } from "./Notifications";
 const serialize = (d: Doc) =>
   JSON.stringify({
@@ -82,6 +84,9 @@ export function Editor({
     [templateName, setTemplateName] = useState("");
   const video = useRef<HTMLVideoElement>(null),
     extraVideo = useRef<HTMLVideoElement>(null),
+    elementMedia = useRef<Record<string, HTMLVideoElement | HTMLImageElement>>(
+      {},
+    ),
     draft = useRef<Doc | null>(null),
     saved = useRef(""),
     version = useRef(0),
@@ -186,6 +191,17 @@ export function Editor({
     registerSave?.(save);
   });
   function applyDoc(value: Doc) {
+    const prior = draft.current;
+    if (
+      prior &&
+      value.cut.start !== prior.cut.start &&
+      JSON.stringify(value.edit.elements) ===
+        JSON.stringify(prior.edit.elements) &&
+      JSON.stringify(value.edit.music) === JSON.stringify(prior.edit.music)
+    ) {
+      value = structuredClone(value);
+      reanchor(value.edit, value.cut.start - prior.cut.start);
+    }
     draft.current = value;
     setDoc(value);
   }
@@ -230,7 +246,7 @@ export function Editor({
           ? "Título"
           : key === "music" || key === "audio"
             ? "Áudio"
-            : key === "extra_video"
+            : key === "extra_video" || key.startsWith("element:")
               ? "Vídeo adicional"
               : "Layout",
     );
@@ -360,7 +376,7 @@ export function Editor({
             });
           }}
         >
-          <ArrowLeft size={16} /> Galeria
+          <ArrowLeft size={16} /> Projetos / {project.name} / Cortes
         </button>
         <img
           className="header-mark"
@@ -426,6 +442,7 @@ export function Editor({
         playing={playing}
         source={video.current}
         extraRef={extraVideo}
+        elementMedia={elementMedia}
       />
       <div
         className={`editor-workspace ${panel ? "" : "collapsed-properties"}`}
@@ -489,6 +506,7 @@ export function Editor({
               at={at}
               video={video.current}
               extraVideo={extraVideo.current}
+              elementMedia={elementMedia.current}
               cutStart={cut.start}
               guides={guides}
               onSelect={(name) => {
@@ -499,7 +517,9 @@ export function Editor({
                       ? "title"
                       : name === "Vídeo adicional"
                         ? "extra_video"
-                        : "composition",
+                        : name.startsWith("element:")
+                          ? (name as ItemKey)
+                          : "composition",
                 );
               }}
             />
@@ -637,19 +657,39 @@ export function Editor({
               />
             )}
             {tool === "Vídeo adicional" && (
+              <Elements
+                project={project}
+                edit={e}
+                change={edit}
+                refresh={onRefresh}
+                at={clamp(at - cut.start, 0, interval)}
+                duration={interval}
+                selected={selection}
+                select={(s) => selectItem(s as ItemKey)}
+              />
+            )}
+            {selection === "composition" && (
               <MediaTools
                 project={project}
                 edit={e}
                 change={edit}
                 refresh={onRefresh}
-                kind="video"
+                sourceOnly
+                kind="audio"
                 duration={interval}
                 onAudition={() => video.current?.pause()}
+                onMusic={() => selectItem("music")}
               />
             )}
             {selection === "composition" && (
               <details className="source-interval">
                 <summary>Intervalo no original · ajuste preciso</summary>
+                <p className="small muted">
+                  Ao mover a entrada, elementos mantêm a posição no conteúdo
+                  original; partes anteriores à nova entrada são aparadas.
+                  Legendas e títulos usam tempos absolutos. Desfazer restaura o
+                  gesto.
+                </p>
                 <label>
                   Entrada original (s)
                   <input
@@ -739,7 +779,11 @@ export function Editor({
                         })
                       }
                     >
-                      <span className={`layout-symbol ${kind}`} />
+                      <img
+                        className="layout-poster"
+                        src={`/demos/builtin-${kind}.jpg`}
+                        alt="Demonstração da composição"
+                      />
                       {name}
                     </button>
                   ))}
@@ -779,29 +823,38 @@ export function Editor({
                 )}
                 <h3>Templates salvos</h3>
                 {templates.map((template) => (
-                  <button
-                    key={template.id}
-                    onClick={() => {
-                      if (
-                        confirm(
-                          "Substituir layout e estilo deste corte? Texto e legendas individuais serão preservados.",
+                  <article key={template.id} className="editor-template">
+                    <TemplatePreview template={template} />
+                    <button
+                      key={template.id}
+                      onClick={() => {
+                        if (
+                          confirm(
+                            "Substituir layout e estilo deste corte? Texto e legendas individuais serão preservados.",
+                          )
                         )
-                      )
-                        edit({
-                          layout: template.layout,
-                          caption_style: template.caption_style,
-                          title_layer: {
-                            ...t,
-                            ...template.title_layer,
-                            text: t.text,
-                            start: t.start,
-                            end: t.end,
-                          },
-                        });
-                    }}
-                  >
-                    {template.name}
-                  </button>
+                          edit({
+                            layout: template.id.startsWith("builtin-")
+                              ? {
+                                  ...template.layout,
+                                  webcam: layout.webcam,
+                                  gameplay: layout.gameplay,
+                                }
+                              : template.layout,
+                            caption_style: template.caption_style,
+                            title_layer: {
+                              ...t,
+                              ...template.title_layer,
+                              text: t.text,
+                              start: t.start,
+                              end: t.end,
+                            },
+                          });
+                      }}
+                    >
+                      Usar template · {template.name}
+                    </button>
+                  </article>
                 ))}
                 <label>
                   Nome do template

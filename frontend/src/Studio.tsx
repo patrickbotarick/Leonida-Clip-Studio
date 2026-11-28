@@ -36,7 +36,18 @@ import { useNotifications } from "./Notifications";
 import { ContextStatus } from "./ContextStatus";
 import { PreviewMixer } from "./MediaTools";
 
+import { TemplatePreview } from "./TemplatePreview";
+import { Library, ProjectActions, ProjectSummary } from "./Library";
+
 type Diagnostic = {
+  checks?: {
+    name: string;
+    state: string;
+    result: string;
+    action: string;
+    detail: string;
+    tested_at: number;
+  }[];
   ollama_runtime?: { name: string; size_vram: number; size: number }[];
   gpu: string;
   hardware: { cuda_validated: boolean; cuda_error?: string; model?: string };
@@ -53,12 +64,10 @@ export function Studio() {
     jobsReady = useRef(false),
     editorRef = useRef(""),
     editorSave = useRef<(() => Promise<boolean>) | null>(null);
-  const [projects, setProjects] = useState<
-      Pick<Project, "id" | "name" | "status" | "meta">[]
-    >([]),
+  const [projects, setProjects] = useState<ProjectSummary[]>([]),
     [key, setKey] = useState(localStorage.getItem("leonida-project") ?? ""),
     [project, setProject] = useState<Project | null>(null),
-    [page, setPage] = useState("projects"),
+    [page, setPage] = useState("library"),
     [jobs, setJobs] = useState<Job[]>([]),
     [templates, setTemplates] = useState<Template[]>([]),
     [error, setError] = useState(""),
@@ -168,7 +177,7 @@ export function Studio() {
     setConnectionError("");
     setProjects(list);
     setJobs(tasks);
-    if (keyRef.current) {
+    if (keyRef.current && list.some((p) => p.id === keyRef.current)) {
       const id = keyRef.current;
       const p = await api<Project>("/projects/" + id);
       if (keyRef.current === id) {
@@ -597,7 +606,7 @@ export function Studio() {
           href="#"
           onClick={(e) => {
             e.preventDefault();
-            setPage("projects");
+            setPage("library");
           }}
         >
           <span>
@@ -622,7 +631,7 @@ export function Studio() {
         <div className="rail-label">ESTÚDIO LOCAL</div>
         <nav>
           {[
-            ["projects", FolderOpen, "Projetos"],
+            ["library", FolderOpen, "Meus projetos"],
             ["new", Plus, "Novo vídeo"],
             ["templates", LayoutTemplate, "Templates"],
             ["exports", Download, "Exportados"],
@@ -647,29 +656,35 @@ export function Studio() {
         </nav>
         <div className="rail-label">VÍDEOS RECENTES</div>
         <div className="rail-projects">
-          {projects.map((p) => (
-            <button
-              key={p.id}
-              className={key === p.id ? "current" : ""}
-              title={p.name}
-              onClick={() => choose(p.id)}
-            >
-              <Film size={15} />
-              <span>
-                {p.name}
-                <small>
-                  {p.meta
-                    ? stamp(p.meta.duration)
-                    : p.status === "consulting"
-                      ? "Consultando link"
-                      : p.status === "awaiting_download"
-                        ? "Aguardando confirmação"
-                        : p.status}
-                </small>
-              </span>
-            </button>
-          ))}
+          {projects
+            .filter((p) => p.organization === "active")
+            .slice(0, 5)
+            .map((p) => (
+              <button
+                key={p.id}
+                className={key === p.id ? "current" : ""}
+                title={p.name}
+                onClick={() => choose(p.id)}
+              >
+                <Film size={15} />
+                <span>
+                  {p.name}
+                  <small>
+                    {p.meta
+                      ? stamp(p.meta.duration)
+                      : p.status === "consulting"
+                        ? "Consultando link"
+                        : p.status === "awaiting_download"
+                          ? "Aguardando confirmação"
+                          : p.status}
+                  </small>
+                </span>
+              </button>
+            ))}
         </div>
+        <button onClick={() => setPage("library")}>
+          Ver todos os projetos
+        </button>
         <div className="rail-local">
           <span className="dot" /> Processamento local
           <small>Você revisa. Você decide.</small>
@@ -680,38 +695,46 @@ export function Studio() {
           <div>
             <div className="eyebrow">CÓDIGO LEONIDA / LEONIDA CLIP STUDIO</div>
             <h1>
-              {page === "projects"
-                ? "Momentos que merecem um corte."
-                : page === "new"
-                  ? "Seu próximo vídeo começa aqui."
-                  : page === "templates"
-                    ? "Uma composição, muitos cortes."
-                    : page === "exports"
-                      ? "Seus cortes, prontos para sair."
-                      : page === "analysis"
-                        ? "Prepare a análise do vídeo."
-                        : "Processamento no seu computador."}
+              {page === "library"
+                ? "Seus vídeos. Seu próximo corte."
+                : page === "projects"
+                  ? "Momentos que merecem um corte."
+                  : page === "new"
+                    ? "Seu próximo vídeo começa aqui."
+                    : page === "templates"
+                      ? "Uma composição, muitos cortes."
+                      : page === "exports"
+                        ? "Seus cortes, prontos para sair."
+                        : page === "analysis"
+                          ? "Prepare a análise do vídeo."
+                          : "Processamento no seu computador."}
             </h1>
           </div>
           <button className="primary" onClick={() => setPage("new")}>
             <Plus size={17} /> Novo vídeo
           </button>
         </header>
-        <label className="project-switcher">
-          Projeto atual
-          <select
-            aria-label="Escolher projeto"
-            value={key}
-            onChange={(event) => choose(event.target.value)}
-          >
-            <option value="">Selecione um projeto</option>
-            {projects.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        {project && page !== "library" && (
+          <div className="project-breadcrumb">
+            <button onClick={() => setPage("library")}>Projetos</button>
+            <span>/ {project.name}</span>
+            <button onClick={() => setPage("projects")}>Cortes</button>
+            <button onClick={() => setPage("analysis")}>
+              Preparar e analisar
+            </button>
+            <button onClick={() => setPage("exports")}>Exportações</button>
+            <ProjectActions
+              key={key}
+              id={key}
+              refresh={refresh}
+              onGone={() => {
+                setKey("");
+                setProject(null);
+                setPage("library");
+              }}
+            />
+          </div>
+        )}
         <input
           ref={input}
           type="file"
@@ -739,7 +762,20 @@ export function Studio() {
           </div>
         )}
         {taskList()}
-        {page === "new" ? (
+        {page === "library" ? (
+          <Library
+            projects={projects}
+            open={choose}
+            refresh={refresh}
+            newVideo={() => setPage("new")}
+            onGone={(id) => {
+              if (key === id) {
+                setKey("");
+                setProject(null);
+              }
+            }}
+          />
+        ) : page === "new" ? (
           <section className="new-video">
             <div className="import-local panel">
               <span className="import-icon">
@@ -924,9 +960,7 @@ export function Studio() {
             <div className="template-library">
               {templates.map((t) => (
                 <article className="panel" key={t.id}>
-                  <span className={`template-art ${t.layout.kind}`}>
-                    <LayoutTemplate size={30} />
-                  </span>
+                  <TemplatePreview template={t} />
                   <h3>{t.name}</h3>
                   <p className="small muted">
                     {t.id.startsWith("builtin-")
@@ -965,7 +999,7 @@ export function Studio() {
                       });
                     }}
                   >
-                    Aplicar a {selection.length} selecionado(s)
+                    Usar template · {selection.length} selecionado(s)
                   </button>
                 </article>
               ))}
@@ -987,41 +1021,72 @@ export function Studio() {
               Detecção não comprova aceleração. GPU só aparece validada após
               inferência real.
             </p>
-            <dl>
-              <dt>GPU / VRAM total e livre / driver</dt>
-              <dd>{diagnostic?.gpu}</dd>
-              <dt>Validação de transcrição NVIDIA</dt>
-              <dd>
-                {diagnostic?.hardware.cuda_validated
-                  ? `Inferência real validada · ${diagnostic.hardware.model}`
-                  : "GPU ainda não validada para transcrição"}
-              </dd>
-              <dt>
-                {diagnostic?.hardware.cuda_validated
-                  ? "Diagnóstico anterior"
-                  : "Motivo observado"}
-              </dt>
-              <dd>
-                {diagnostic?.hardware.cuda_error ??
-                  (diagnostic?.hardware.cuda_validated
-                    ? "Última inferência concluída sem fallback."
-                    : "Execute o teste para conferir as bibliotecas e inferência.")}
-              </dd>
-              <dt>Espaço livre</dt>
-              <dd>{diagnostic?.free_gb} GB</dd>
-              <dt>Dados locais</dt>
-              <dd>{diagnostic?.data_dir}</dd>
-            </dl>
+            <div className="diagnostic-checks">
+              {diagnostic?.checks?.map((c) => (
+                <article key={c.name}>
+                  <header>
+                    <strong>{c.name}</strong>
+                    <span className={`tag diagnostic-${c.state}`}>
+                      {
+                        {
+                          detected: "Detectado",
+                          validated: "Validado",
+                          not_tested: "Não testado",
+                          attention: "Atenção",
+                          failed: "Falha",
+                          optional_unavailable: "Opcional indisponível",
+                        }[c.state]
+                      }
+                    </span>
+                  </header>
+                  <p>{c.result}</p>
+                  <p className="small muted">
+                    {new Date(c.tested_at * 1000).toLocaleString("pt-BR")} ·{" "}
+                    {c.action}
+                  </p>
+                  <details>
+                    <summary>Detalhes técnicos</summary>
+                    <pre>{c.detail || "Sem detalhes adicionais"}</pre>
+                  </details>
+                </article>
+              ))}
+            </div>
+            <div className="inline-actions">
+              <button
+                onClick={() => {
+                  void navigator.clipboard
+                    .writeText(
+                      JSON.stringify(
+                        diagnostic?.checks?.map(
+                          ({ detail, ...check }) => check,
+                        ),
+                        null,
+                        2,
+                      ),
+                    )
+                    .then(() =>
+                      notify(
+                        "Relatório copiado sem caminhos e detalhes técnicos",
+                      ),
+                    );
+                }}
+              >
+                Copiar relatório
+              </button>
+              <a href="/api/help/installation" target="_blank" rel="noreferrer">
+                Abrir instruções de correção
+              </a>
+            </div>
             <button
               onClick={() =>
                 run(async () => setDiagnostic(await api("/diagnostics")))
               }
             >
-              Atualizar diagnóstico
+              Verificação rápida
             </button>
             <h3>Comparar o mesmo trecho em CPU e GPU</h3>
             <p className="small muted">
-              Modelo tiny já instalado, primeiros 20 s da faixa de fala
+              Modelo base já instalado, primeiros 20 s da faixa de fala
               escolhida, beam 5 e precisão float32 em ambos. Não baixa pesos.
               Falhas de CUDA são registradas; fallback não conta como inferência
               GPU.
@@ -1035,7 +1100,7 @@ export function Studio() {
               onClick={() =>
                 run(async () => {
                   await api(`/projects/${key}/benchmark`, {
-                    model: "tiny",
+                    model: "base",
                     speech_track: project!.audio_settings!.speech_track,
                   });
                   await refresh();
@@ -1056,7 +1121,7 @@ export function Studio() {
                         `${model.name}: ${(model.size_vram / 1024 ** 3).toFixed(2)} GiB de VRAM reportados na leitura`,
                     )
                     .join(" · ")
-                : "Nenhum modelo ativo na leitura do diagnóstico; distribuição CPU/GPU não observada. Use Atualizar diagnóstico durante a avaliação."}
+                : "Nenhum modelo ativo na leitura do diagnóstico; distribuição CPU/GPU não observada. Use Verificação rápida durante a avaliação."}
             </p>
             <label>
               Execução contextual
@@ -1392,7 +1457,7 @@ export function Studio() {
           </details>
         )}
         <footer>
-          LEONIDA CLIP STUDIO <span>Local · versão 0.4</span>
+          LEONIDA CLIP STUDIO <span>Local · versão 0.5</span>
           <span>Importar. Analisar. Escolher. Editar. Exportar.</span>
         </footer>
       </main>
@@ -1432,6 +1497,9 @@ function ClipCard({
 }) {
   const video = useRef<HTMLVideoElement>(null),
     extraVideo = useRef<HTMLVideoElement>(null),
+    elementMedia = useRef<Record<string, HTMLVideoElement | HTMLImageElement>>(
+      {},
+    ),
     [at, setAt] = useState(cut.start);
   const storedEdit =
     cut.edit ??
@@ -1440,6 +1508,8 @@ function ClipCard({
       source_audio: { volume: 1, muted: false },
       music: null,
       extra_video: null,
+      elements: [],
+      tracks: [{ id: "extra1", name: "Adicionais", visible: true }],
       layout: defaultLayout,
       captions: [],
       caption_style: {
@@ -1476,6 +1546,10 @@ function ClipCard({
     source_audio: storedEdit.source_audio ?? { volume: 1, muted: false },
     music: storedEdit.music ?? null,
     extra_video: storedEdit.extra_video ?? null,
+    elements: storedEdit.elements ?? [],
+    tracks: storedEdit.tracks ?? [
+      { id: "extra1", name: "Adicionais", visible: true },
+    ],
   };
   return (
     <article className={`gallery-card ${selected ? "selected" : ""}`}>
@@ -1489,6 +1563,7 @@ function ClipCard({
           at={at}
           video={playing ? video.current : null}
           extraVideo={playing ? extraVideo.current : null}
+          elementMedia={elementMedia.current}
           cutStart={cut.start}
         />
         {playing && (
@@ -1500,6 +1575,7 @@ function ClipCard({
             playing={playing}
             source={video.current}
             extraRef={extraVideo}
+            elementMedia={elementMedia}
           />
         )}
         <label className="card-select">

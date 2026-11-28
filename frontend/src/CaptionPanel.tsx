@@ -408,6 +408,59 @@ export function CaptionPanel({
               />
             </label>
           )}
+          <fieldset>
+            <legend>Animação por bloco</legend>
+            <label>
+              Preset
+              <select
+                value={style.animation ?? "none"}
+                onChange={(e) =>
+                  styled({
+                    animation: e.target.value as
+                      "none" | "fade" | "pop" | "rise",
+                  })
+                }
+              >
+                <option value="none">Sem animação</option>
+                <option value="fade">Fade de entrada/saída</option>
+                <option value="pop">Pop discreto</option>
+                <option value="rise">Subida curta</option>
+              </select>
+            </label>
+            <label>
+              Duração (s)
+              <input
+                type="number"
+                min=".05"
+                max=".6"
+                step=".01"
+                value={style.animation_duration ?? 0.18}
+                onChange={(e) =>
+                  styled({
+                    animation_duration: clamp(+e.target.value, 0.05, 0.6),
+                  })
+                }
+              />
+            </label>
+            <label>
+              Intensidade
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step=".05"
+                value={style.animation_intensity ?? 0.5}
+                onChange={(e) =>
+                  styled({ animation_intensity: +e.target.value })
+                }
+              />
+            </label>
+            <p className="small muted">
+              Render final por ASS/libass. Navegador aproximado; confira no
+              render fiel. Destaque por palavra é usado com Sem animação e
+              alinhamento válido.
+            </p>
+          </fieldset>
           <label className="check">
             <input
               type="checkbox"

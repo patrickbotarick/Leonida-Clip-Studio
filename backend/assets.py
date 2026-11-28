@@ -105,11 +105,23 @@ def asset(project, asset_id, kind):
 def validate(project, edit, check_font=True):
     if check_font:
         font_file(project, edit["caption_style"]["font"])
-    for key, kind in [("music", "music"), ("extra_video", "video")]:
-        layer = edit.get(key)
+    layers = [(edit.get("music"), "music")] + [
+        (e, None) for e in edit.get("elements", [])
+    ]
+    if edit.get("extra_video"):
+        layers.append((edit["extra_video"], "video"))
+    for layer, kind in layers:
         if not layer:
             continue
+        entry = next(
+            (a for a in project.get("assets", []) if a["id"] == layer["asset_id"]), None
+        )
+        kind = kind or (entry or {}).get("kind")
+        if kind not in ("video", "image", "music"):
+            raise ValueError("Asset do elemento ausente ou inválido")
         a, _ = asset(project, layer["asset_id"], kind)
+        if kind == "image":
+            continue
         if layer["source_start"] >= a["meta"]["duration"]:
             raise ValueError("A entrada do arquivo adicional deve preceder seu fim.")
         if (

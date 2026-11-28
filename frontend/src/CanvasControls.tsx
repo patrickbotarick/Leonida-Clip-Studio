@@ -27,20 +27,31 @@ export function CanvasControls({
       resize: boolean;
       bounds: DOMRect;
     } | null>(null);
-  const key = selection.startsWith("caption:") ? "caption" : selection;
+  const key = selection.startsWith("caption:")
+    ? "caption"
+    : selection.startsWith("element:")
+      ? "element"
+      : selection;
+  const element = doc.edit.elements.find(
+    (e) => selection === `element:${e.id}`,
+  );
   const style =
     key === "caption" ? doc.edit.caption_style : doc.edit.title_layer;
   const rect: Rect =
-    key === "extra_video" && doc.edit.extra_video
-      ? doc.edit.extra_video
-      : key === "caption" || key === "title"
-        ? textRect(
-            style,
-            doc.edit.caption_style.margin,
-            key === "caption" ? doc.edit.caption_style.lines : 3,
-          )
-        : { x: 0, y: 0, w: 1, h: 1 };
-  if (!["caption", "title", "extra_video", "composition"].includes(key))
+    key === "element" && element
+      ? element
+      : key === "extra_video" && doc.edit.extra_video
+        ? doc.edit.extra_video
+        : key === "caption" || key === "title"
+          ? textRect(
+              style,
+              doc.edit.caption_style.margin,
+              key === "caption" ? doc.edit.caption_style.lines : 3,
+            )
+          : { x: 0, y: 0, w: 1, h: 1 };
+  if (
+    !["caption", "title", "extra_video", "composition", "element"].includes(key)
+  )
     return null;
   if (
     (key === "extra_video" && !doc.edit.extra_video) ||
@@ -52,8 +63,8 @@ export function CanvasControls({
       ? "Legenda"
       : key === "title"
         ? "Título"
-        : key === "extra_video"
-          ? "Vídeo adicional"
+        : key === "extra_video" || key === "element"
+          ? "Elemento adicional"
           : "Composição";
   function apply(
     source: Doc,
@@ -63,7 +74,12 @@ export function CanvasControls({
     resize: boolean,
   ) {
     const next = structuredClone(source);
-    if (key === "extra_video" && next.edit.extra_video)
+    if (key === "element") {
+      const layer = next.edit.elements.find(
+        (e) => selection === `element:${e.id}`,
+      );
+      if (layer) Object.assign(layer, moveRect(r, dx, dy, resize));
+    } else if (key === "extra_video" && next.edit.extra_video)
       Object.assign(next.edit.extra_video, moveRect(r, dx, dy, resize));
     else if (key === "caption" || key === "title") {
       const target =

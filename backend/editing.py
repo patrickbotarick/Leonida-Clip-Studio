@@ -71,6 +71,9 @@ class CaptionStyle(Strict):
     lines: int = Field(default=2, ge=1, le=4)
     margin: float = Field(default=0.05, ge=0.02, le=0.15)
     karaoke: bool = True
+    animation: str = Field(default="none", pattern="^(none|fade|pop|rise)$")
+    animation_duration: float = Field(default=0.18, ge=0.05, le=0.6)
+    animation_intensity: float = Field(default=0.5, ge=0, le=1)
 
 
 class TitleLayer(Strict):
@@ -120,6 +123,18 @@ class ExtraVideo(TimedAsset):
         return self
 
 
+class Element(ExtraVideo):
+    id: str = Field(pattern=r"^[a-zA-Z0-9-]{1,80}$")
+    track_id: str = Field(default="extra1", pattern=r"^[a-zA-Z0-9-]{1,80}$")
+    visible: bool = True
+
+
+class Track(Strict):
+    id: str = Field(pattern=r"^[a-zA-Z0-9-]{1,80}$")
+    name: str = Field(default="Adicionais", min_length=1, max_length=80)
+    visible: bool = True
+
+
 class Edit(Strict):
     version: int = Field(default=0, ge=0)
     layout: Layout = Field(default_factory=Layout)
@@ -129,6 +144,53 @@ class Edit(Strict):
     source_audio: SourceAudio = Field(default_factory=SourceAudio)
     music: Music | None = None
     extra_video: ExtraVideo | None = None
+    elements: list[Element] = Field(default_factory=list, max_length=100)
+    tracks: list[Track] = Field(
+        default_factory=lambda: [Track(id="extra1")], max_length=20
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def migrate_layers(cls, value):
+        if isinstance(value, dict) and value.get("extra_video"):
+            value = dict(value)
+            if not value.get("elements"):
+                layer = dict(value["extra_video"])
+                value["elements"] = [
+                    dict(
+                        layer,
+                        id="legacy-" + layer["asset_id"],
+                        track_id="extra1",
+                        visible=True,
+                    )
+                ]
+                value.setdefault(
+                    "tracks", [dict(id="extra1", name="Adicionais", visible=True)]
+                )
+            value["extra_video"] = None
+        return value
+
+    @model_validator(mode="after")
+    def check_tracks(self):
+        tids = [t.id for t in self.tracks]
+        if len(tids) != len(set(tids)) or len({e.id for e in self.elements}) != len(
+            self.elements
+        ):
+            raise ValueError("IDs de faixas e elementos devem ser únicos.")
+        for e in self.elements:
+            if e.track_id not in tids:
+                raise ValueError("Elemento aponta para faixa ausente.")
+        for i, a in enumerate(self.elements):
+            if any(
+                a.track_id == b.track_id
+                and max(a.clip_start, b.clip_start)
+                < min(a.clip_start + a.duration, b.clip_start + b.duration) - 0.001
+                for b in self.elements[i + 1 :]
+            ):
+                raise ValueError(
+                    "Elementos sobrepostos na mesma faixa. Mova para outra faixa ou ajuste seus tempos."
+                )
+        return self
 
 
 def normalize_text(text):
@@ -278,6 +340,8 @@ def mutate(
                 c.update({k: changes[k] for k in ("start", "end", "title")})
         edit["version"] = current["version"] + 1
         c.update(edit=edit, edited_at=time.time())
+        if p.get("editorial") != "completed":
+            p["editorial"] = "in_review"
         p["updated"] = time.time()
         db.execute(
             "UPDATE projects SET body=? WHERE id=?",

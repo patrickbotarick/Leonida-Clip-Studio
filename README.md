@@ -4,6 +4,24 @@ Aplicativo local: **Importar → Analisar → Escolher cortes → Editar → Exp
 A versão 0.4 evolui o protótipo, preservando projetos, originais e exportações.
 Interface PT-BR para gameplay e comentários do canal Código Leonida.
 
+## Novidades 0.5 — biblioteca e edição com elementos
+
+**Meus projetos** reúne grade/lista, busca, filtros, paginação, ativos, arquivados e
+lixeira. **Ações** permite renomear, editar observações/tags, concluir/reabrir revisão,
+restaurar, baixar a fonte e consultar armazenamento. Exclusão permanente exige
+confirmação pela lixeira; originais externos e arquivos compartilhados são protegidos.
+
+No editor, selecione **Vídeo principal / áudio** para volume original 0–200%.
+Em **Vídeo adicional**, reutilize vídeos/PNG/JPEG no cursor, com várias faixas,
+arraste/trim, duplicação, visibilidade e áudio opt-in. **Legendas → Estilo** oferece
+fade, pop e subida aplicados também no MP4 por ASS. Sete templates têm demonstrações
+sintéticas leves, favoritos e prévia maior. Configurações reúne diagnóstico datado.
+
+Migrações, armazenamento, fluxo completo e limites: [guia 0.5](docs/VERSION_05.md).
+Preparação opcional isolada: `scripts/setup-gpu.ps1` e `scripts/setup-ollama.ps1`.
+Inicie Ollama separado com **Iniciar Ollama Local.bat**; nenhum modelo é baixado ao
+abrir o aplicativo. O modo básico continua funcionando em CPU sem Ollama.
+
 ## Novidades 0.4 — edição visual
 
 O editor ocupa a janela: cabeçalho, ferramentas, canvas, propriedades e timeline
@@ -93,7 +111,7 @@ compatíveis: original 100%, sem música e sem camada adicional. Importações s
 cópias na área gerenciada, sem sobrescrever arquivos externos. Remover do corte
 mantém o arquivo gerenciado para permitir desfazer.
 
-Limites desta etapa: uma música e uma camada adicional por corte, mídia adicional
+Limites históricos da 0.3 (a coleção de adicionais evoluiu na 0.5): uma música e uma camada adicional por corte, mídia adicional
 até 2 GiB e fonte até 30 MiB. Fontes variáveis/coleções e transições complexas não
 são suportadas. Uma importação adicional mostra estado indeterminado enquanto
 valida e prepara um proxy compatível; não inventa percentual. Não há separação

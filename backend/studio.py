@@ -65,21 +65,25 @@ def font_download(key: str, font_id: str):
 
 
 @router.get("/projects/{key}/media-assets/{asset_id}")
-def additional_file(key: str, asset_id: str):
+def additional_file(key: str, asset_id: str, poster: bool = False):
     p = get("projects", key)
     a = next(
         (
             v
             for v in p.get("assets", [])
-            if v["id"] == asset_id and v["kind"] in ("music", "video")
+            if v["id"] == asset_id and v["kind"] in ("music", "video", "image")
         ),
         None,
     )
     if not a:
         raise HTTPException(404, "Arquivo adicional não encontrado.")
     _, path = assets.asset(p, asset_id, a["kind"])
-    served = project_dir(key) / a.get("preview", a["file"])
-    if not served.is_file():
+    served = project_dir(key) / (
+        a.get("thumbnail", a["file"]) if poster else a.get("preview", a["file"])
+    )
+    from .library import safe
+
+    if not safe(served, project_dir(key)) or not served.is_file():
         raise HTTPException(404, "Arquivo adicional removido. Importe novamente.")
     return FileResponse(served)
 
@@ -93,6 +97,7 @@ async def import_additional(key: str, request: Request, kind: str, filename: str
         "music": (".mp3", ".wav", ".m4a"),
         "video": (".mp4", ".mkv", ".mov", ".webm"),
         "font": (".ttf", ".otf"),
+        "image": (".png", ".jpg", ".jpeg"),
     }
     if kind not in allowed or suffix not in allowed[kind]:
         raise HTTPException(400, "Tipo de arquivo adicional não suportado.")
@@ -101,9 +106,13 @@ async def import_additional(key: str, request: Request, kind: str, filename: str
     target = folder / f"asset-{aid}{suffix}"
     temp = folder / f"asset-{aid}.partial{suffix}"
     length = 0
+    task = make_job(key, "asset-import", {}, status="running")
+    completed = False
     try:
         with temp.open("wb") as handle:
             async for chunk in request.stream():
+                if get("jobs", task["id"]).get("cancel"):
+                    raise ValueError("Importação adicional cancelada.")
                 length += len(chunk)
                 if length > (30 * 1024**2 if kind == "font" else 2 * 1024**3):
                     raise HTTPException(
@@ -117,6 +126,32 @@ async def import_additional(key: str, request: Request, kind: str, filename: str
         if kind == "font":
             data["display_family"] = await run_in_threadpool(assets.font_info, temp)
             data["family"] = await run_in_threadpool(assets.import_font, temp, aid)
+        elif kind == "image":
+            # Decode image once without rewriting the managed original (PNG alpha retained).
+            import json
+
+            info = json.loads(
+                await run_in_threadpool(
+                    media.run,
+                    [
+                        media.binary("ffprobe"),
+                        "-v",
+                        "error",
+                        "-show_streams",
+                        "-of",
+                        "json",
+                        str(temp),
+                    ],
+                )
+            )
+            stream = next(v for v in info["streams"] if v.get("codec_type") == "video")
+            data["meta"] = dict(
+                width=stream["width"], height=stream["height"], duration=0, audio=[]
+            )
+            await run_in_threadpool(
+                media.ffmpeg,
+                ["-xerror", "-i", temp, "-frames:v", "1", "-f", "null", "-"],
+            )
         else:
             data["meta"] = await run_in_threadpool(media.probe, temp, kind == "music")
             if kind == "music" and not data["meta"]["audio"]:
@@ -151,6 +186,12 @@ async def import_additional(key: str, request: Request, kind: str, filename: str
                     ],
                 )
                 data["preview"] = proxy.name
+                thumbnail = folder / f"asset-{aid}-thumb.jpg"
+                await run_in_threadpool(
+                    media.ffmpeg,
+                    ["-i", proxy, "-frames:v", "1", "-vf", "scale=200:-2", thumbnail],
+                )
+                data["thumbnail"] = thumbnail.name
             else:
                 await run_in_threadpool(
                     media.ffmpeg,
@@ -160,8 +201,21 @@ async def import_additional(key: str, request: Request, kind: str, filename: str
         current = get("projects", key)
         current.setdefault("assets", []).append(data)
         put("projects", current)
+        completed = True
         return data
     finally:
+        task = get("jobs", task["id"])
+        task.update(
+            status="done"
+            if completed
+            else "cancelled"
+            if task.get("cancel")
+            else "error",
+            stage="Asset importado"
+            if completed
+            else "Importação adicional interrompida",
+        )
+        put("jobs", task)
         if temp.exists():
             temp.unlink()
 
@@ -252,6 +306,8 @@ def lookup(config: Link):
         suggestions=[],
         exports=[],
         source_kind="youtube",
+        source_url=url,
+        source_id=video_id,
     )
     put("projects", p)
     return dict(
@@ -426,6 +482,18 @@ def templates():
                 title_layer=title,
             )
         )
+    import copy
+
+    clean = copy.deepcopy(built[0])
+    clean.update(id="builtin-clean", name="Clean")
+    clean["caption_style"].update(size=44, karaoke=False, animation="fade", outline=1)
+    neon = copy.deepcopy(built[4])
+    neon.update(id="builtin-neon", name="Neon Código Leonida")
+    neon["caption_style"].update(
+        color="#39D7E8", highlight="#FF3FA4", outline_color="#172A46", animation="pop"
+    )
+    neon["layout"]["background"] = "#172A46"
+    built += [clean, neon]
     return built + all_rows("templates")
 
 

@@ -1,3 +1,65 @@
+# Auditoria 0.5 — 27/11/2026
+
+Base preservada: e754d05ec6f086270240f0a07f59a600f9ad0b75. Execução local no Chrome.
+O registro 0.4 abaixo é histórico de outra instalação, não validação deste PC.
+
+Checks finais: 101 testes Python, 13 testes Node, build/typecheck e audit sem
+vulnerabilidades. Provedor YouTube de recuperação simulado é identificado abaixo.
+
+## Verificado nesta entrega
+
+- **Determinístico/API:** migração de projeto antigo/adicional único, nomes repetidos,
+  metadados, estados separados, arquivo/restauração, lixeira persistente, exclusão
+  permanente somente em descartáveis, falha parcial/retry, tarefa ativa, proteção
+  externa/compartilhada/junction e limpeza seletiva. Biblioteca foi exercitada com
+  45 projetos na API. Recuperação da fonte teve download simulado, probe real e
+  casos compatível/incompatível; não realizou novo download real do YouTube.
+- **Render real:** 1080×1920, 4 s, webcam/gameplay, vídeos amarelo/verde sequenciais,
+  PNG transparente simultâneo acima, música 220 Hz, original 440 Hz reduzido,
+  legenda pop e título. Decodificação integral, pixels de cor/transparência/animação,
+  duração e faixa única conferidos. Áudio de vídeo 1800 Hz permaneceu ausente sem
+  opt-in. Parser out_time_us=N/A e recuperação de exportação continuam na suíte.
+- **Interface real:** somente projeto sintético descartável foi alterado. Renomear,
+  observações/tags, arquivar/restaurar, lixeira/Desfazer, salvar, undo/redo de volume,
+  reabrir com 45%, animação pop, reutilizar asset, duplicar vídeo no cursor de 3 s
+  (mesma faixa sequencial), PNG em segunda faixa e música existente na biblioteca.
+  O projeto pré-existente do usuário foi preservado sem edição ou exclusão.
+- **Exportar → baixar → reproduzir:** iniciado pela UI, MP4 final 1.432.617 bytes,
+  1080×1920, 6 s, uma faixa de áudio. Reprodução no navegador observada (readyState 4,
+  tempo avançando, sem erro). SHA-256 do arquivo baixado igual ao gerenciado:
+  dcc848616b679810ec8813307bee2622d94bac196bd88a088f1ee9967c3adf15.
+  Download da fonte também pela UI: 804.078 bytes, 640×360, 8 s; hash
+  f1e062ed41b03179a7f734acd061ddc627abc256ddbca22708b5f35a50ab2093.
+  Ambos foram decodificados integralmente após o download.
+- **Layout real:** 1920×1080, 1366×768, 900×900 com lateral aberta/recolhida.
+  Sem overflow horizontal de página; ações mediram clientWidth=scrollWidth.
+  Editor também conferido em área CSS 1093×614 (equivalente ao espaço de
+  1366×768 em 125%): altura de documento=614, timeline terminando em 614.
+  Templates têm posters/loops sintéticos próprios e prévia maior inspecionada.
+- **Modelos reais:** base CPU/CUDA e llama3.2 CPU; resultados/limitações em
+  DEVELOPMENT_STATUS.md. Diagnóstico discrimina detecção, validação e opcionais.
+
+## Limites da validação
+
+A extensão do Chrome bloqueou o upload automatizado por exigir permissão de URLs
+file; não alteramos essa permissão. Importação principal e de assets foi concluída
+por HTTP no mesmo backend, e a edição/exportação subsequente foi pela UI. Portanto
+não se declara o seletor de arquivos automatizado como validado de ponta a ponta.
+
+Os atalhos enviados pela automação não mudaram o zoom real do Chrome. A área CSS
+equivalente foi inspecionada, mas zoom nativo 125% continua como teste manual.
+Exclusão permanente, falhas parciais, restart/restauração, compartilhamento e grande
+volume foram verificados por testes isolados/API; a UI validou o Desfazer da lixeira.
+A recuperação de YouTube foi validada com provedor simulado e mídia real sintética;
+nenhum vídeo externo foi baixado para essa verificação.
+
+Esses limites são de verificação, não autorização para usar projetos reais nos testes.
+Referências externas OpusClip/Cut.pro não foram inspecionadas novamente. Somente
+as observações já fornecidas orientaram a navegação; não se atribui a elas editor
+ou funcionalidades inferidas.
+
+---
+
 # Auditoria de UI/UX — 0.4
 
 Data: 27/11/2026. Base preservada: `e7bc1239d3eca445630db3429f25c1b54a10830d`.

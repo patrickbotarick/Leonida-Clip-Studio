@@ -57,7 +57,12 @@ def get(table, key):
         row = db.execute(f"SELECT body FROM {table} WHERE id=?", (key,)).fetchone()
     if not row:
         raise KeyError(key)
-    return json.loads(row[0])
+    obj = json.loads(row[0])
+    if table == "projects":
+        from .library import migrate
+
+        migrate(obj)
+    return obj
 
 
 def all_rows(table):
@@ -89,19 +94,33 @@ def project_dir(project_id):
     return path
 
 
-def make_job(project_id, kind, config):
+def make_job(project_id, kind, config, status="queued"):
     job = dict(
         id=identifier(),
         project_id=project_id,
         kind=kind,
         config=config,
-        status="queued",
-        stage="Na fila",
+        status=status,
+        stage="Na fila" if status == "queued" else "Importando asset",
         progress=None,
         created=time.time(),
         cancel=False,
     )
-    return put("jobs", job)
+    with connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute(
+            "SELECT body FROM projects WHERE id=?", (project_id,)
+        ).fetchone()
+        if not row:
+            raise KeyError(project_id)
+        if json.loads(row[0]).get("organization") == "trash":
+            raise ValueError("Restaure o projeto da lixeira antes de iniciar tarefas.")
+        job["updated"] = time.time()
+        db.execute(
+            "INSERT INTO jobs VALUES (?, ?)",
+            (job["id"], json.dumps(job, ensure_ascii=False)),
+        )
+    return job
 
 
 def progress(job_id, stage, value=None):

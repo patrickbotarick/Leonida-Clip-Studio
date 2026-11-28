@@ -139,3 +139,26 @@ Para continuar **o desenvolvimento**, basta clonar e configurar. Para continuar
 Projetos existentes podem conter caminhos absolutos do outro PC: copiar apenas
 `data/` não garante portabilidade. Em uma instalação limpa, importe os vídeos novamente;
 não substitua nem apague o backup de trabalho do computador anterior.
+
+
+## Preparação opcional 0.5: Ollama portable
+
+Consulte [o guia 0.5](docs/VERSION_05.md). Para um Ollama novo e isolado:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/setup-ollama.ps1
+& '.\Iniciar Ollama Local.bat'
+```
+
+O script obtém o ZIP oficial com checksum (~1,6 GiB); não baixa modelos. Com o
+servidor local aberto, em outro terminal, escolha explicitamente um modelo:
+
+```powershell
+.\.tools\ollama\ollama.exe pull llama3.2:latest
+```
+
+O modelo 3B ocupa aproximadamente 2 GB. O servidor iniciado pelo .bat utiliza
+data/ollama-models; não copie pesos/configurações de outro computador.
+Se já tiver Ollama, reutilize-o e seus modelos; o script não o substitui.
+Ctrl+C no terminal do Ollama encerra esse serviço separado; encerrar o Leonida
+não encerra o Ollama. Para o teste contextual controlado: `.venv\Scripts\python.exe -m scripts.check_context --device cpu`.

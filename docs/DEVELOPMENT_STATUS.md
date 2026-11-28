@@ -1,3 +1,38 @@
+# Estado integrado 0.5
+
+Base: e754d05ec6f086270240f0a07f59a600f9ad0b75, main. O bloco anterior abaixo é
+histórico; hardware e validações anteriores não representam este computador.
+
+Biblioteca única, ciclo de vida separado, armazenamento e download da fonte,
+coleção de elementos/faixas, PNG transparente, animações ASS e templates ilustrados
+estão implementados. Migrações e limites: [VERSION_05.md](VERSION_05.md).
+
+Validação nesta máquina (27/11/2026, horário de São Paulo): Ryzen 7 7700X,
+31,0 GiB RAM, RTX 3060 12.288 MiB, driver 621.14. Na leitura anterior aos testes,
+4.649 MiB livres; memória livre variou e GPU chegou a 99% de utilização com outros
+programas abertos. Nenhum desses programas foi encerrado pelo preparo.
+
+Whisper base, mesma fala SAPI PT-BR, beam 5, VAD, float32 em CPU/CUDA, incluindo
+carga e iteração: CPU 41,547 s; CUDA efetivamente usado 49,907 s, 9 segmentos e
+77 palavras em cada. Teste pequeno e sistema ocupado: não demonstra ganho de GPU.
+cuBLAS 12.9.1.4/cuDNN 9.28.1.4 instalados isoladamente, sem alteração de driver.
+
+Ollama portable oficial 0.40.19 e llama3.2:latest (~2 GB) instalados localmente.
+Automático excedeu 180 s. Nova execução controlada em CPU passou em 51,81 s,
+com validação de IDs/evidência/intervalos. Ainda incluiu menu apesar da instrução;
+estrutura válida não comprova qualidade editorial. Preferência contextual deste
+navegador foi definida como CPU; não foi codificada como configuração de outro PC.
+Relatórios locais ficam em data/validation; nenhum peso/configuração privada é versionado.
+
+Checks finais: **101 testes Python e 13 testes de interação passaram**;
+build/typecheck concluídos, npm audit sem vulnerabilidades e 52 pacotes Python
+compatíveis (50 normais + 2 opcionais CUDA). O render integrado incluiu teste de
+transparência e mudança dos pixels da animação; nenhum vídeo pessoal foi analisado.
+
+Checks e evidências de UI são registrados em [UX_AUDIT.md](UX_AUDIT.md).
+
+---
+
 # Estado de desenvolvimento — 0.4 — 27/11/2026
 
 ## Entrega 0.4

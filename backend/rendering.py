@@ -76,7 +76,27 @@ def ass_document(edit, start, end):
         y = max(
             st["margin"] + half_height, min(1 - st["margin"] - half_height, style["y"])
         )
-        pos = f"{{\\an5\\pos({round(x * 1080)},{round(y * 1920)})}}"
+        animation = ""
+        if name == "Caption":
+            mode = st.get("animation", "none")
+            ms = min(
+                round(st.get("animation_duration", 0.18) * 1000),
+                max(1, round((b - a) * 500)),
+            )
+            intensity = st.get("animation_intensity", 0.5)
+            if mode == "fade":
+                animation = f"\\fad({ms},{ms})"
+            elif mode == "pop":
+                scale = round(100 - 15 * intensity)
+                animation = f"\\fscx{scale}\\fscy{scale}\\t(0,{ms},\\fscx100\\fscy100)"
+            elif mode == "rise":
+                animation = f"\\move({round(x * 1080)},{round(y * 1920 + 50 * intensity)},{round(x * 1080)},{round(y * 1920)},0,{ms})"
+        position = (
+            ""
+            if name == "Caption" and st.get("animation") == "rise"
+            else f"\\pos({round(x * 1080)},{round(y * 1920)})"
+        )
+        pos = f"{{\\an5{position}{animation}}}"
         events.append(
             f"Dialogue: {1 if name == 'Title' else 0},{ass_time(a - start)},{ass_time(b - start)},{name},,0,0,0,,{pos}{text}\n"
         )
@@ -86,6 +106,7 @@ def ass_document(edit, start, end):
         groups = [lines[i : i + st["lines"]] for i in range(0, len(lines), st["lines"])]
         karaoke = (
             st["karaoke"]
+            and st.get("animation", "none") == "none"
             and block.get("word_valid")
             and block.get("words")
             and sum(len(line.split()) for line in lines) == len(block.get("words", []))
@@ -220,27 +241,47 @@ def graph(
             + "[composed]"
         )
     filters.append("[composed]setsar=1[squarepixels]")
-    if extra_index is not None:
-        layer = edit["extra_video"]
+    indices = (
+        extra_index
+        if isinstance(extra_index, dict)
+        else ({"legacy": extra_index} if extra_index is not None else {})
+    )
+    tracks = {t["id"]: i for i, t in enumerate(edit.get("tracks", []))}
+    layers = sorted(
+        edit.get("elements", []), key=lambda e: tracks.get(e["track_id"], 0)
+    )
+    if not layers and edit.get("extra_video"):
+        layers = [
+            dict(edit["extra_video"], id="legacy", track_id="legacy", visible=True)
+        ]
+    visible_tracks = {t["id"]: t["visible"] for t in edit.get("tracks", [])}
+    previous = "squarepixels"
+    for i, layer in enumerate(layers):
+        if (
+            not layer.get("visible", True)
+            or not visible_tracks.get(layer["track_id"], True)
+            or layer["id"] not in indices
+        ):
+            continue
+        index = indices[layer["id"]]
         w, h = even(width * layer["w"]), even(height * layer["h"])
         fit = layer["fit"]
-        transform = f"scale={w}:{h}:force_original_aspect_ratio={'increase' if fit == 'cover' else 'decrease'}:force_divisible_by=2"
+        transform = f"format=rgba,scale={w}:{h}:force_original_aspect_ratio={'increase' if fit == 'cover' else 'decrease'}:force_divisible_by=2"
         transform += (
             f",crop={w}:{h}"
             if fit == "cover"
-            else f",pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black"
+            else f",pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black@0"
         )
         begin = layer["clip_start"] - offset
-        a, _ = assets.asset(project, layer["asset_id"], "video")
-        length = min(layer["duration"], a["meta"]["duration"] - layer["source_start"])
+        length = layer["duration"]
         filters.append(
-            f"[{extra_index}:v:0]trim=duration={length},setpts=PTS-STARTPTS+({begin})/TB,{transform},setsar=1[extra]"
+            f"[{index}:v:0]trim=duration={length},setpts=PTS-STARTPTS+({begin})/TB,{transform},setsar=1[extra{i}]"
         )
         filters.append(
-            f"[squarepixels][extra]overlay=x={round(layer['x'] * width)}:y={round(layer['y'] * height)}:enable='gte(t,{begin})*lt(t,{begin + length})':eof_action=pass:repeatlast=0[layered]"
+            f"[{previous}][extra{i}]overlay=x={round(layer['x'] * width)}:y={round(layer['y'] * height)}:enable='gte(t,{begin})*lt(t,{begin + length})':eof_action=pass:repeatlast=0[stack{i}]"
         )
-    else:
-        filters.append("[squarepixels]null[layered]")
+        previous = f"stack{i}"
+    filters.append(f"[{previous}]null[layered]")
     if subtitles:
         path = Path(subtitles).as_posix().replace(":", "\\:").replace("'", "'\\\\''")
         fontdir = (
@@ -266,15 +307,16 @@ def audio_graph(project, edit, track, inputs, duration, offset=0):
         )
         labels.append("[originalaudio]")
     for key, index in inputs.items():
-        layer = edit[key]
-        a, _ = assets.asset(
-            project, layer["asset_id"], "music" if key == "music" else "video"
+        layer = (
+            edit["music"]
+            if key == "music"
+            else next(e for e in edit.get("elements", []) if e["id"] == key)
         )
-        if (
-            not a["meta"]["audio"]
-            or key == "extra_video"
-            and not layer["audio_enabled"]
-        ):
+        entry = next(
+            a for a in project.get("assets", []) if a["id"] == layer["asset_id"]
+        )
+        a, _ = assets.asset(project, layer["asset_id"], entry["kind"])
+        if not a["meta"]["audio"] or key != "music" and not layer["audio_enabled"]:
             continue
         available = a["meta"]["duration"] - layer["source_start"]
         length = (
@@ -293,9 +335,9 @@ def audio_graph(project, edit, track, inputs, duration, offset=0):
                 chain += f",afade=t=in:st=0:d={fadein}"
             if fadeout:
                 chain += f",afade=t=out:st={max(0, length - fadeout)}:d={fadeout}"
-        chain += f",adelay={round(layer['clip_start'] * 1000)}:all=1,apad,atrim=start={offset}:duration={duration},asetpts=PTS-STARTPTS[{key}audio]"
+        chain += f",adelay={round(layer['clip_start'] * 1000)}:all=1,apad,atrim=start={offset}:duration={duration},asetpts=PTS-STARTPTS[a{index}audio]"
         filters.append(chain)
-        labels.append(f"[{key}audio]")
+        labels.append(f"[a{index}audio]")
     if not labels:
         return "", False
     filters.append(
@@ -338,12 +380,23 @@ def render(
         project["source"],
     ]
     inputs = {}
-    for key, kind in [("music", "music"), ("extra_video", "video")]:
-        layer = edit.get(key)
+    visible_tracks = {t["id"]: t["visible"] for t in edit["tracks"]}
+    layers = [("music", edit.get("music"))] + [
+        (e["id"], e)
+        for e in edit["elements"]
+        if e["visible"] and visible_tracks.get(e["track_id"], True)
+    ]
+    for key, layer in layers:
         if layer:
-            _, source = assets.asset(project, layer["asset_id"], kind)
+            entry = next(
+                a for a in project.get("assets", []) if a["id"] == layer["asset_id"]
+            )
+            _, source = assets.asset(project, layer["asset_id"], entry["kind"])
             inputs[key] = len(inputs) + 1
-            args += ["-ss", layer["source_start"], "-i", source]
+            if entry["kind"] == "image":
+                args += ["-loop", "1", "-framerate", "25", "-i", source]
+            else:
+                args += ["-ss", layer["source_start"], "-i", source]
     width, height = (
         (even(project["meta"]["width"]), even(project["meta"]["height"]))
         if horizontal
@@ -357,7 +410,7 @@ def render(
         ass if burn else None,
         width,
         height,
-        inputs.get("extra_video"),
+        {k: v for k, v in inputs.items() if k != "music"},
         offset,
     )
     af, has_audio = audio_graph(project, edit, track, inputs, end - start, offset)

@@ -39,6 +39,9 @@ export type CaptionStyle = {
   lines: number;
   margin: number;
   karaoke: boolean;
+  animation?: "none" | "fade" | "pop" | "rise";
+  animation_duration?: number;
+  animation_intensity?: number;
 };
 export type TitleLayer = {
   enabled: boolean;
@@ -61,6 +64,8 @@ export type Edit = {
   source_audio: { volume: number; muted: boolean };
   music:
     (TimedMedia & { fade_in: number; fade_out: number; loop: boolean }) | null;
+  elements: Element[];
+  tracks: Track[];
   extra_video:
     | (TimedMedia & {
         x: number;
@@ -72,6 +77,18 @@ export type Edit = {
       })
     | null;
 };
+export type Track = { id: string; name: string; visible: boolean };
+export type Element = TimedMedia & {
+  id: string;
+  track_id: string;
+  visible: boolean;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  fit: "contain" | "cover";
+  audio_enabled: boolean;
+};
 export type TimedMedia = {
   asset_id: string;
   source_start: number;
@@ -80,8 +97,10 @@ export type TimedMedia = {
   volume: number;
 };
 export type MediaAsset = {
+  available?: boolean;
+  thumbnail?: string;
   id: string;
-  kind: "music" | "video" | "font";
+  kind: "music" | "video" | "image" | "font";
   name: string;
   family?: string;
   meta: { duration: number; audio: unknown[]; width: number; height: number };
@@ -211,11 +230,13 @@ export type Template = {
 };
 export const uid = () => crypto.randomUUID().replaceAll("-", "");
 export const clamp = (v: number, a: number, b: number) =>
-  Math.max(a, Math.min(b, v));
-export const stamp = (s: number) =>
-  `${Math.floor(s / 60)
+  Math.max(a, Math.min(Math.max(a, b), Number.isFinite(v) ? v : a));
+export const stamp = (value: number) => {
+  const ds = Math.round((Number.isFinite(value) ? Math.max(0, value) : 0) * 10);
+  return `${Math.floor(ds / 600)
     .toString()
-    .padStart(2, "0")}:${(s % 60).toFixed(1).padStart(4, "0")}`;
+    .padStart(2, "0")}:${((ds % 600) / 10).toFixed(1).padStart(4, "0")}`;
+};
 export async function api<T = unknown>(
   path: string,
   body?: unknown,

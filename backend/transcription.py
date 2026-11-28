@@ -76,10 +76,16 @@ def transcribe(project, config, job_id):
     known = (
         json.loads(hardware.read_text(encoding="utf-8")) if hardware.exists() else {}
     )
+    validated = bool(known.get("cuda_validated"))
+    if requested == "auto" and validated:
+        try:
+            from .hardware import identity
+
+            validated = known.get("device_identity") == identity()
+        except Exception:
+            validated = False
     device = (
-        "cuda"
-        if requested == "cuda" or requested == "auto" and known.get("cuda_validated")
-        else "cpu"
+        "cuda" if requested == "cuda" or requested == "auto" and validated else "cpu"
     )
     reason = (
         "GPU ainda não validada por inferência real; automático utilizou CPU."
@@ -144,7 +150,10 @@ def transcribe(project, config, job_id):
                     raise RuntimeError(
                         "Trecho sem segmentos de fala: inferência GPU não comprovada. Teste outro trecho com fala."
                     )
+                from .hardware import identity
+
                 known.update(
+                    device_identity=identity(),
                     cuda_validated=True,
                     model=model_name,
                     precision=precision,

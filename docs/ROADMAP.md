@@ -1,3 +1,20 @@
+# Entrega 0.5 — plano integrado
+
+- [x] A. Tempos finitos, cursor e responsividade; preservar conteúdo no trim.
+- [x] B. Biblioteca única: busca, grade/lista, estados, informações, arquivo e lixeira segura.
+- [x] C. Áudio principal acessível e download da fonte gerenciada.
+- [x] D. Coleção de elementos/terceiras faixas, assets e render integrado.
+- [x] E. Animações ASS e templates demonstrados, preservando edições.
+- [x] F. Diagnóstico organizado, CUDA e Ollama reais e sequenciais.
+- [x] G. Migrações, segurança, regressões, render, UI e publicação normal.
+
+Validação: suíte Python/Node, render real, downloads e UI; restrições do seletor
+automatizado e do zoom nativo documentadas em UX_AUDIT.md. GPU e Ollama CPU
+validados; Ollama automático excedeu o tempo.
+
+O complemento de administração autoriza exclusão permanente somente pela lixeira.
+Validação de exclusão usa exclusivamente projetos sintéticos descartáveis.
+
 # Roadmap — Leonida Clip Studio
 
 ## Evolução 0.4 — UI/UX

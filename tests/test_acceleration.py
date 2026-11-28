@@ -39,6 +39,9 @@ def test_cuda_failure_during_iteration_is_reported_and_restarts_on_cpu(
 
     monkeypatch.setattr(faster_whisper, "WhisperModel", Model)
     p = dict(id="fallback", meta=dict(audio=[dict(index=1)]))
+    from backend.store import put
+
+    put("projects", p)
     job = make_job("fallback", "transcribe", {})
     result, note = transcription.transcribe(
         p,
@@ -70,6 +73,9 @@ def test_missing_model_is_not_misreported_as_cuda_error(monkeypatch, tmp_path):
         raise OSError("Pesos não estão no cache")
 
     monkeypatch.setattr(faster_whisper.utils, "download_model", missing)
+    from backend.store import put
+
+    put("projects", {"id": "missing"})
     job = make_job("missing", "transcribe", {})
     with pytest.raises(RuntimeError, match="Modelo ausente ou download"):
         transcription.transcribe(

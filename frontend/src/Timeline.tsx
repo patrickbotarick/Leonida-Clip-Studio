@@ -75,8 +75,9 @@ export function Timeline({
     if (scroll.current) scroll.current.scrollLeft = 0;
   };
   function sourceLength(key: ItemKey, snapshot = doc) {
-    const l =
-      key === "music"
+    const l = key.startsWith("element:")
+      ? snapshot.edit.elements.find((e) => key === `element:${e.id}`)
+      : key === "music"
         ? snapshot.edit.music
         : key === "extra_video"
           ? snapshot.edit.extra_video
@@ -224,6 +225,20 @@ export function Timeline({
             />
           </>
         )}
+        {key.startsWith("element:") &&
+          project.assets?.some(
+            (a) =>
+              a.id ===
+                doc.edit.elements.find((e) => key === `element:${e.id}`)
+                  ?.asset_id &&
+              (a.thumbnail || a.kind === "image"),
+          ) && (
+            <img
+              className="timeline-asset-thumb"
+              src={`/api/projects/${project.id}/media-assets/${doc.edit.elements.find((e) => key === `element:${e.id}`)?.asset_id}?poster=true`}
+              alt=""
+            />
+          )}
         <span className="timeline-item-label">{label}</span>
         {(["start", "end"] as const).map((edge) => (
           <button
@@ -297,7 +312,12 @@ export function Timeline({
       <div className="timeline-toolbar">
         <strong>Timeline</strong>
         <span className="mono">
-          {stamp(at - c.start)} / {stamp(total)}
+          {at < c.start
+            ? `Contexto anterior · ${stamp(c.start - at)} antes`
+            : at > c.end
+              ? `Contexto posterior · ${stamp(at - c.end)} depois`
+              : stamp(at - c.start)}{" "}
+          / {stamp(total)}
         </span>
         <small>Original {stamp(at)}</small>
         <button
@@ -326,7 +346,7 @@ export function Timeline({
       <div className="timeline-grid">
         <div className="track-labels">
           <div>CLIPE</div>
-          {["Vídeo", "Legendas", "Título", "Música", "Vídeo adicional"].map(
+          {["Vídeo principal / áudio", "Legendas", "Título", "Música"].map(
             (name, i) => (
               <button
                 key={name}
@@ -348,6 +368,21 @@ export function Timeline({
               </button>
             ),
           )}
+          {e.tracks.map((t) => (
+            <button
+              key={t.id}
+              onClick={() =>
+                select(
+                  e.elements.find((e) => e.track_id === t.id)
+                    ? `element:${e.elements.find((e) => e.track_id === t.id)!.id}`
+                    : "extra_video",
+                )
+              }
+            >
+              {t.name}
+              {!t.visible ? " · oculta" : ""}
+            </button>
+          ))}
         </div>
         <div ref={scroll} className="timeline-scroll">
           <div
@@ -445,16 +480,26 @@ export function Timeline({
                   "music",
                 )}
             </div>
-            <div className="track">
-              {e.extra_video &&
-                block(
-                  "extra_video",
-                  "Vídeo adicional",
-                  c.start + e.extra_video.clip_start,
-                  c.start + e.extra_video.clip_start + e.extra_video.duration,
-                  "extra-video",
-                )}
-            </div>
+            {e.tracks.map((t) => (
+              <div
+                className="track"
+                key={t.id}
+                style={{ opacity: t.visible ? 1 : 0.45 }}
+              >
+                {e.elements
+                  .filter((e) => e.track_id === t.id)
+                  .map((item) =>
+                    block(
+                      `element:${item.id}`,
+                      project.assets?.find((a) => a.id === item.asset_id)
+                        ?.name ?? "Asset indisponível",
+                      c.start + item.clip_start,
+                      c.start + item.clip_start + item.duration,
+                      "extra-video",
+                    ),
+                  )}
+              </div>
+            ))}
             <button
               className="timeline-cursor"
               aria-label="Arrastar cursor"

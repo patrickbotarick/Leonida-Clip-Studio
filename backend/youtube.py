@@ -119,7 +119,7 @@ def valid_cache(project, quality):
     return path
 
 
-def download(project, config, job_id):
+def download(project, config, job_id, directory=None, persist=True):
     import yt_dlp
 
     quality = config["quality"]
@@ -127,7 +127,8 @@ def download(project, config, job_id):
     if existing:
         return existing
     url, _ = canonical_url(project["youtube_info"]["url"])
-    directory = project_dir(project["id"])
+    directory = Path(directory) if directory is not None else project_dir(project["id"])
+    directory.mkdir(parents=True, exist_ok=True)
 
     def hook(data):
         if get("jobs", job_id).get("cancel"):
@@ -180,5 +181,6 @@ def download(project, config, job_id):
     project["youtube_complete"] = dict(
         name=path.name, size=path.stat().st_size, sha256=digest(path), quality=quality
     )
-    put("projects", project)
+    if persist:
+        put("projects", project)
     return path

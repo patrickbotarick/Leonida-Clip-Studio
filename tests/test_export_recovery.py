@@ -366,6 +366,7 @@ def test_imported_font_used_and_missing_font_warns(tmp_path):
         editing.Block(id="caption", text="FONTE IMPORTADA", start=1, end=4).model_dump()
     ]
     target = tmp_path / "font.mp4"
+    put("projects", p)
     j = make_job(p["id"], "export", {})
     rendering.render(p, c, doc, target, j["id"])
     assert family in target.with_suffix(".ass").read_text(encoding="utf-8")
@@ -448,7 +449,9 @@ def test_upload_assets_font_catalog_and_persistence(tmp_path):
     restored = client.get(endpoint).json()["edit"]
     assert (
         restored["music"] == d["music"]
-        and restored["extra_video"] == d["extra_video"]
+        and restored["extra_video"] is None
+        and all(restored["elements"][0][k] == v for k, v in d["extra_video"].items())
+        and restored["elements"][0]["id"].startswith("legacy-")
         and restored["caption_style"]["font"] == family
     )
     assert (
@@ -473,6 +476,7 @@ def test_upload_assets_font_catalog_and_persistence(tmp_path):
 
 def test_real_cancel_stops_only_own_media_process():
     p = dict(id="canceltest", name="Cancelamento")
+    put("projects", p)
     put("projects", p)
     j = make_job(p["id"], "export", {})
     j["cancel"] = True

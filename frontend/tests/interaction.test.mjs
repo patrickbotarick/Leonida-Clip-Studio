@@ -122,3 +122,46 @@ test("notifications deduplicate, cap stacking and preserve contextual undo actio
   bus.dismiss(latest.id);
   assert.equal(bus.items.length, 2);
 });
+
+test("finite time labels never expose negative, NaN or rounded 60 seconds", async () => {
+  const { stamp, clamp } = await import("../src/domain.ts");
+  assert.equal(stamp(-0.01), "00:00.0");
+  assert.equal(stamp(NaN), "00:00.0");
+  assert.equal(stamp(Infinity), "00:00.0");
+  assert.equal(stamp(59.999), "01:00.0");
+  assert.equal(clamp(NaN, 0, 5), 0);
+});
+test("trim preserves absolute content anchor for sequential elements and captions", () => {
+  const d = structuredClone(doc);
+  d.edit.tracks = [{ id: "t", name: "Memes", visible: true }];
+  d.edit.elements = [
+    {
+      ...layer,
+      id: "e",
+      track_id: "t",
+      visible: true,
+      clip_start: 4,
+      source_start: 1,
+      duration: 2,
+    },
+  ];
+  const result = intervalEdit(d, "composition", "start", 2, 300, 10);
+  assert.equal(
+    result.cut.start + result.edit.elements[0].clip_start,
+    d.cut.start + 4,
+  );
+  assert.equal(result.edit.elements[0].source_start, 1);
+  assert.deepEqual(result.edit.captions, d.edit.captions);
+});
+test("element gestures reject accidental overlap on their own track", () => {
+  const d = structuredClone(doc);
+  d.edit.tracks = [{ id: "t", name: "Memes", visible: true }];
+  d.edit.elements = [
+    { ...layer, id: "a", track_id: "t", clip_start: 0, duration: 2 },
+    { ...layer, id: "b", track_id: "t", clip_start: 3, duration: 2 },
+  ];
+  assert.deepEqual(intervalEdit(d, "element:a", "move", 2, 300, 10), d);
+  const next = intervalEdit(d, "element:b", "move", 1, 300, 10);
+  assert.equal(next.edit.elements[1].clip_start, 4);
+  assert.equal(next.edit.elements[1].id, "b");
+});

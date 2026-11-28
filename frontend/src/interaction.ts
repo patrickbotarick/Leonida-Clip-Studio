@@ -1,6 +1,7 @@
 import type { Cut, Edit, TimedMedia } from "./domain";
 export type Doc = { cut: Cut; edit: Edit };
 export type ItemKey =
+  | `element:${string}`
   | "composition"
   | "audio"
   | "music"
@@ -8,7 +9,7 @@ export type ItemKey =
   | "title"
   | `caption:${string}`;
 export const bound = (v: number, min: number, max: number) =>
-  Math.max(min, Math.min(max, v));
+  Math.max(min, Math.min(Math.max(min, max), Number.isFinite(v) ? v : min));
 export const pixelsPerSecond = (width: number, seconds: number, zoom: number) =>
   (Math.max(1, width) * zoom) / Math.max(0.01, seconds);
 export const pointerTime = (
@@ -115,6 +116,36 @@ export function intervalEdit(
     if (mode === "start") c.start = bound(c.start + delta, 0, c.end - 0.05);
     if (mode === "end")
       c.end = bound(c.end + delta, c.start + 0.05, sourceDuration);
+    const deltaStart = c.start - doc.cut.start;
+    if (deltaStart) reanchor(d.edit, deltaStart);
+  } else if (key.startsWith("element:")) {
+    const item = d.edit.elements.find((e) => key === `element:${e.id}`);
+    if (!item) return d;
+    const next =
+      mode === "move"
+        ? moveTimed(item, delta, total)
+        : trimTimed(
+            item,
+            mode === "start" ? "start" : "end",
+            delta,
+            total,
+            mediaDuration,
+          );
+    if (
+      d.edit.elements.some(
+        (e) =>
+          e.id !== item.id &&
+          e.track_id === next.track_id &&
+          Math.max(e.clip_start, next.clip_start) <
+            Math.min(
+              e.clip_start + e.duration,
+              next.clip_start + next.duration,
+            ) -
+              0.001,
+      )
+    )
+      return doc;
+    d.edit.elements = d.edit.elements.map((e) => (e.id === item.id ? next : e));
   } else if (key === "music" || key === "extra_video") {
     const layer = d.edit[key];
     if (!layer) return d;
@@ -207,4 +238,31 @@ export function textRect(
     w,
     h,
   };
+}
+
+// Keep content anchored in the original. Off-screen portions are trimmed explicitly.
+export function reanchor(edit: Edit, delta: number) {
+  const shift = <T extends TimedMedia>(e: T): T => {
+    const start = e.clip_start - delta,
+      consumed = Math.max(0, -start);
+    return {
+      ...e,
+      clip_start: Math.max(0, start),
+      source_start: e.source_start + consumed,
+      duration: Math.max(0.01, e.duration - consumed),
+    };
+  };
+  if (edit.music)
+    edit.music =
+      edit.music.clip_start + edit.music.duration <= delta
+        ? null
+        : shift(edit.music);
+  if (edit.extra_video)
+    edit.extra_video =
+      edit.extra_video.clip_start + edit.extra_video.duration <= delta
+        ? null
+        : shift(edit.extra_video);
+  edit.elements = (edit.elements ?? [])
+    .filter((e) => e.clip_start + e.duration > delta)
+    .map(shift);
 }

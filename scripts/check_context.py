@@ -68,6 +68,7 @@ def main():
     except Exception as exc:
         report.update(validated=False, error=str(exc))
     report["seconds"] = round(time.monotonic() - started, 2)
+    report["tested_at"] = time.time()
     report["audit"] = audit
     target = DATA / "validation"
     target.mkdir(exist_ok=True)

@@ -17,3 +17,21 @@ def prepare_cuda():
             os.environ["PATH"] = (
                 str(directory) + os.pathsep + os.environ.get("PATH", "")
             )
+
+
+def identity():
+    import subprocess
+
+    return (
+        subprocess.check_output(
+            [
+                "nvidia-smi",
+                "--query-gpu=uuid,name,memory.total,driver_version",
+                "--format=csv,noheader",
+            ],
+            timeout=4,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+        )
+        .decode()
+        .strip()
+    )

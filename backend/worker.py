@@ -21,7 +21,9 @@ def execute(job_id):
     elif kind == "youtube-download":
         project["source"] = str(youtube.download(project, config, job_id))
         project["source_kind"] = "youtube"
+        project["original_name"] = __import__("pathlib").Path(project["source"]).name
         project["meta"] = media.probe(project["source"])
+        project["source_sha256"] = youtube.digest(project["source"])
         project["status"] = "ready"
         track = (
             project["meta"]["audio"][0]["index"] if project["meta"]["audio"] else None
@@ -40,9 +42,51 @@ def execute(job_id):
             a.update(scope_start=0, scope_end=duration, aux_tracks=[track])
             t["next_analyze"] = a
             make_job(project["id"], "transcribe", t)
+    elif kind == "restore-source":
+        from .store import identifier
+        from pathlib import Path
+
+        stage_id = identifier()
+        from .library import safe
+
+        staging = project_dir(project["id"]) / "source-recovery" / stage_id
+        if not safe(staging, project_dir(project["id"])):
+            raise ValueError("Pasta de recuperação fora da área gerenciada")
+        staged = dict(project, youtube_complete=None)
+        source = youtube.download(
+            staged, config, job_id, directory=staging, persist=False
+        )
+        meta = media.probe(source)
+        old = project.get("meta", {})
+        compatible = (
+            abs(meta["duration"] - old.get("duration", 0)) < 0.1
+            and all(
+                meta.get(k) == old.get(k) for k in ("width", "height", "video_index")
+            )
+            and [(a["index"], a["channels"]) for a in meta["audio"]]
+            == [(a["index"], a["channels"]) for a in old.get("audio", [])]
+        )
+        if not compatible:
+            raise ValueError(
+                "Fonte reimportada incompatível em duração, dimensões ou faixas. Edições preservadas; fonte não substituída."
+            )
+        destination = project_dir(project["id"]) / (
+            "original-restored-" + stage_id + Path(source).suffix
+        )
+        Path(source).replace(destination)
+        project.update(
+            source=str(destination),
+            original_name=project.get("original_name") or Path(source).name,
+            source_sha256=youtube.digest(destination),
+            youtube_complete={**staged["youtube_complete"], "name": destination.name},
+        )
+        project["preview"] = media.preview(
+            project, project.get("preview_track"), job_id
+        )
     elif kind == "inspect":
         progress(job_id, "Inspecionando")
         project["meta"] = media.probe(project["source"])
+        project["source_sha256"] = youtube.digest(project["source"])
         project["status"] = "ready"
         # No role is inferred from the first track. It is only the initial preview.
         track = (

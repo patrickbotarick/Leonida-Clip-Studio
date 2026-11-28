@@ -1,5 +1,48 @@
 # Primeiro teste com seu vídeo
 
+## Fluxo 0.5 — use projetos descartáveis na validação de manutenção
+
+1. Importe uma mídia de teste. Em Meus projetos, alterne grade/lista, pesquise nome/tag,
+   filtre organização/processamento/revisão e teste paginação com muitos projetos. Abra e volte:
+   filtros/página/posição devem permanecer.
+2. Em Ações, renomeie, edite observações/tags e reabra. Confira fonte, cortes e datas.
+   Arquive e restaure. Conclua a revisão explicitamente e reabra; transcrição não a conclui.
+3. Mova o descartável para a lixeira e use Desfazer. Mova novamente, reinicie o app e
+   restaure. Verifique o estado anterior de organização e a data da remoção.
+4. Somente com mídia descartável: abra exclusão permanente na lixeira, confira nome,
+   dados, original e estimativa; digite o nome. Arquivos externos/compartilhados devem
+   permanecer. Simule falha de arquivo em uso e tente novamente, sem anunciar sucesso parcial.
+5. Com uma tarefa ativa no descartável, tente excluir/limpar: deve bloquear e orientar
+   cancelar/aguardar. Não use projetos pessoais para testar exclusão.
+6. Baixe o vídeo original e compare bytes/hash, tamanho, resolução e reprodução. Não
+   deve haver reconversão ou novo download. Remova a fonte somente de um projeto de teste:
+   confira ausência. Em YouTube, a recuperação precisa de confirmação e compatibilidade.
+7. Limpe prévias/cache e confira que originais, assets, transcrições, edições e exportações
+   continuam. Regenere a prévia de saída em Preparar e analisar.
+8. No editor, selecione Vídeo principal / áudio. Ajuste volume para 45%, mute/restaure,
+   salve, desfaça/refaça e reabra. Compare navegador, prévia fiel e exportação.
+9. Importe dois vídeos e uma imagem PNG transparente em Vídeo adicional. Reutilize um
+   asset no cursor sem nova cópia. Coloque dois vídeos em sequência na mesma faixa e a
+   imagem em outra faixa simultânea. Arraste/apare, mude faixa, duplique/remova, reordene
+   e oculte faixas. Verifique rejeição de sobreposição e áudio de vídeo desligado inicialmente.
+10. Ajuste a entrada principal; confira âncoras no original, descarte explícito das partes
+    anteriores e undo. Navegue antes/depois do corte no contexto, inclusive tempo zero.
+11. Em Legendas → Estilo, teste fade/pop/subida e Sem animação com palavras válidas.
+    Corrija o texto e confira invalidação. Verifique o efeito nos pixels do MP4; SRT só texto.
+12. Veja as sete demonstrações dos templates, favorito e prévia maior. Aplique no corte
+    ou lote e confirme que áudio, memes, textos e tempos individuais continuam. Selecione
+    manualmente regiões webcam/gameplay na fonte real.
+13. Exporte composição integrada, baixe o MP4 e reproduza. Confira duração, 1080×1920,
+    faixa única, sincronismo, transparência, camadas, música e original sem duplicação.
+14. Confira Configurações: verificação rápida, datas/estados, relatório e instruções.
+    Testes CPU/GPU são opcionais, com fala/modelo já instalado; fallback não valida GPU.
+15. Inspecione 1920×1080, 1366×768, janela estreita com lateral aberta/recolhida e zoom
+    125%. Menus e ações não podem vazar; timeline usa sua rolagem interna.
+
+Detalhes de migração/limites: [VERSION_05.md](VERSION_05.md). Evidências e distinção
+entre interface, API, render real e mocks: [UX_AUDIT.md](UX_AUDIT.md).
+
+
 ## Fluxo 0.4: timeline e recuperação
 
 1. Abra um projeto existente, filtre a galeria e entre em Editar. Confira título,
