@@ -1,3 +1,10 @@
+# Pendências — personalização do título
+
+- [ ] Ampliar a personalização do título exibido no vídeo para oferecer os recursos
+  das legendas: fonte, negrito/itálico, cores, contorno, fundo, opacidade, borda e
+  animação. Corrigir também largura, tamanho e quebra de linhas, mantendo coerência
+  entre prévia e render final. Pendência registrada; não implementada nesta revisão.
+
 # Entrega 0.6 — revisão e legendas
 
 - [x] A. Reproduzir o corte em cópia; medir fonte e compartilhar páginas/tempos.
