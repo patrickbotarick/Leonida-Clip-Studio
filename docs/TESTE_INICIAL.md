@@ -1,5 +1,31 @@
 # Primeiro teste com seu vídeo
 
+## Fluxo 0.6 — validar em uma cópia descartável
+
+1. Abra Prévia num card. Reproduza, navegue, mude velocidade, aprove/descarte,
+   troque corte por setas e feche por Escape. Confira pausa/foco e retorno à galeria.
+2. Abra editor e Enquadramento ampliado. Escolha frame, zoom e regiões. Cancele uma
+   alteração; abra novamente e confirme outra. Desfaça/refaça e reabra o corte.
+3. Expanda/recolha ferramentas, arraste divisor de propriedades, recolha painel e
+   restaure organização. Confira timeline em 1920×1080, 1366×768 e janela estreita.
+4. Gere títulos existentes sem analisar novamente; confira evidência, modelo e nome
+   manual preservado. Sugestões sinalizadas exigem revisão. Simule modelo ausente.
+5. Em Legendas/Estilo, teste Arial negrito/itálico, espaçamento, uma/duas linhas,
+   largura, contorno e caixa arredondada com borda. Compare render fiel de 5 s.
+   Uma palavra longa não deve ser partida; ajuste tamanho/largura se houver aviso.
+6. Edite um texto e confira indicação de temporização aproximada. Aplique os seis
+   presets e salve um próprio; palavras/tempos não podem mudar.
+7. Crie retângulo branco entre webcam/gameplay e legenda escura sobre ele. Ajuste
+   duração, duplique/oculte, ordene faixas, teste círculo/quadrado proporcionais.
+   Salve, desfaça/refaça, reabra e confira MP4 final com áudio original e adicionais.
+8. Confira sete PNGs demonstrativos nos templates e leia diferenças ilustrativas.
+9. Em Exportações, abra player ampliado, baixe MP4/SRT, reproduza e use Mostrar na
+   pasta. Não mova/remova arquivos do projeto durante a verificação.
+
+Detalhes e limites: [VERSION_06.md](VERSION_06.md). Os roteiros anteriores seguem
+abaixo para regressão da biblioteca, segurança e manutenção.
+
+
 ## Fluxo 0.5 — use projetos descartáveis na validação de manutenção
 
 1. Importe uma mídia de teste. Em Meus projetos, alterne grade/lista, pesquise nome/tag,

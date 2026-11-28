@@ -1,3 +1,66 @@
+# Entrega 0.6 — 28/11/2026
+
+Base main ab80c55eb3a23d6ed97782501f4466ab482fad3b; nenhum AGENTS.md encontrado.
+Projeto real comparado ao backup SQLite: conteúdo idêntico após a preparação.
+Somente a cópia identificada de 34,63 s e fixtures isoladas foram editadas.
+Nenhuma nova transcrição ou download de vídeo foi iniciado.
+
+Implementado: plano de legendas medido/compartilhado; titulação independente;
+revisão/exportação e enquadramento ampliados; ferramentas/propriedades ajustáveis;
+presets independentes; formas nativas; PNGs aprovados; Mostrar na pasta seguro.
+Guia técnico e de uso: [VERSION_06.md](VERSION_06.md).
+
+## Validação 0.6
+
+- **Python/API/render:** suíte completa: 108 testes passaram; 13 testes Node de interação,
+  build/typecheck, Ruff (erros F) e git diff --check passaram. Regressões de biblioteca,
+  segurança de exclusão, arquivos compartilhados, exportação e tarefas preservadas.
+  Sete testes novos cobrem Unicode, largura real, alinhamento/temporização,
+  overflow sem perda, fontes reais, presets, titulação com mock, origem externa,
+  argumentos do Explorer, persistência e pixels de MP4 com caixa arredondada.
+- **Render integrado real:** fixture 4 s 1080×1920 com webcam/gameplay, faixa branca
+  nativa, legenda escura pop, título, dois vídeos sequenciais e PNG transparente.
+  Decodificação integral, pixels, duração e uma faixa de áudio; espectro confirma
+  original 440 Hz e música 220 Hz, sem áudio adicional 1800 Hz sem opt-in.
+- **Corte relatado real:** localizado apenas nos dados do projeto, 34,63 s,
+  transcrição/blocos/tempos/ASS inspecionados. Antes/depois de 5 s renderizados;
+  frase ganhou espaço sem dividir palavras. Exportação vertical completa da cópia:
+  34,632683 s, 1080×1920, 60 fps, AAC estéreo 48 kHz, 38.770.932 bytes.
+  Faixa branca sobre a divisão e legenda escura conferidas em frame real. Uma
+  exportação horizontal de conferência também foi preservada na cópia de QA.
+- **Download real pela interface:** arquivo baixado decodificado integralmente;
+  hash igual ao MP4 gerenciado: f9a59a3de488f397f9b4174ed44f82ef6cb8d2d4ed26cb81442bd16cba41b095.
+- **Ollama real:** llama3.2:latest em CPU, 23,89 s, sugeriu “Análise de especulações
+  sobre o evento de troca de temporada”. Assuntos e citação existem na fala; nome
+  manual ficou preservado, depois editado somente na cópia. Modelo pequeno ainda
+  exige revisão editorial; evidência literal não prova todos os aspectos do título.
+- **Chrome real:** revisão ampliada; reprodução; descarte/aprovação sob filtro sem
+  perder fila; Escape/pausa; player final reproduzindo (readyState 4, tempo 3,69 s) e retorno de foco; enquadramento com
+  rascunho, zoom, campos, Cancelar e Confirmar seguido de uma ação Desfazer;
+  X voltou de 0,02 para 0. Preset aplicado/salvo/desfeito na cópia. Ferramentas
+  expandidas e divisor por teclado funcionaram. UI conferida em 1920×1080,
+  1366×768 e 800×768: dimensões do documento iguais ao viewport, sem overflow
+  horizontal. Na estreita, propriedades são sobrepostas e recolhíveis.
+- **Windows real:** Mostrar na pasta abriu Explorer na exportação autorizada com
+  corte-01.mp4 selecionado (um item selecionado no status). Também existem testes
+  mock/API para bloqueio de origem externa, arquivo ausente e argumentos sem shell.
+- **Preservação:** projeto real permaneceu idêntico ao backup. Dados, mídia, renders
+  de QA, pesos, caches e relatórios privados permanecem ignorados pelo Git. Os sete
+  PNGs demonstrativos autorizados são os únicos novos assets de imagem versionados.
+
+## Limites e distinção de evidências
+
+A prévia canvas compartilha linhas/posições, mas rasterização/baseline/animação
+continuam aproximadas; o render fiel e MP4 são referência. Não há estilo por bloco.
+Pop/rise mantêm caixa estática; destaque por palavra é limitado à animação nenhuma.
+Texto do HUD incorporado à imagem não é corrigido. Falhas de reconhecimento
+precisam de correção manual. O teste integrado com adicionais usa mídia sintética;
+a cópia real valida o caso de legenda/faixa, sem adicionais que não existiam nela.
+Não foi realizada nova auditoria editorial de todas as sugestões do usuário.
+Os roteiros abaixo são históricos das entregas anteriores.
+
+---
+
 # Estado integrado 0.5
 
 Base: e754d05ec6f086270240f0a07f59a600f9ad0b75, main. O bloco anterior abaixo é

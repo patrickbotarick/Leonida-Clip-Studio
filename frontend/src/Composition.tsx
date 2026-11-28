@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import { CaptionStyle, clamp, Edit, frames, Layout, Project } from "./domain";
 import { textRect, Rect } from "./interaction";
+import { useCaptionPlan, drawCaption } from "./CaptionLayout";
 import { useProjectFont } from "./MediaTools";
 
 function projected(
@@ -113,8 +114,8 @@ function textLayer(
     }
     ctx.textAlign = "center";
     ctx.fillStyle = style.color;
-    ctx.strokeText(line, x, at, style.width * 1080);
-    ctx.fillText(line, x, at, style.width * 1080);
+    ctx.strokeText(line, x, at);
+    ctx.fillText(line, x, at);
     if (currentWord) {
       const idx = line.indexOf(currentWord.trim());
       if (idx >= 0) {
@@ -153,7 +154,13 @@ export function Composition({
   cutStart?: number;
   elementMedia?: Record<string, HTMLVideoElement | HTMLImageElement>;
 }) {
-  useProjectFont(project, edit.caption_style.font);
+  useProjectFont(
+    project,
+    edit.caption_style.font,
+    edit.caption_style.bold,
+    edit.caption_style.italic,
+  );
+  const { plan } = useCaptionPlan(project, edit);
   const local = useRef<HTMLCanvasElement>(null);
   const canvas = canvasRef ?? local;
   useEffect(() => {
@@ -198,6 +205,47 @@ export function Composition({
             (tracks.get(a.track_id)?.order ?? 0) -
             (tracks.get(b.track_id)?.order ?? 0),
         )) {
+          if (layer.kind && layer.kind !== "media") {
+            if (
+              !layer.visible ||
+              !tracks.get(layer.track_id)?.visible ||
+              now - cutStart < layer.clip_start ||
+              now - cutStart >= layer.clip_start + layer.duration
+            )
+              continue;
+            const x = layer.x * 1080,
+              y = layer.y * 1920,
+              w = layer.w * 1080,
+              h = layer.h * 1920;
+            ctx.save();
+            ctx.globalAlpha = layer.opacity ?? 1;
+            ctx.fillStyle = layer.color ?? "#FFFFFF";
+            ctx.strokeStyle = layer.border_color ?? "#10131A";
+            ctx.lineWidth = layer.border_width ?? 0;
+            ctx.beginPath();
+            if (layer.kind === "circle")
+              ctx.ellipse(
+                x + w / 2,
+                y + h / 2,
+                w / 2,
+                h / 2,
+                0,
+                0,
+                Math.PI * 2,
+              );
+            else
+              ctx.roundRect(
+                x,
+                y,
+                w,
+                h,
+                Math.min(layer.radius ?? 0, w / 2, h / 2),
+              );
+            ctx.fill();
+            if ((layer.border_width ?? 0) > 0) ctx.stroke();
+            ctx.restore();
+            continue;
+          }
           const media = elementMedia?.[layer.id];
           if (
             !media ||
@@ -233,41 +281,8 @@ export function Composition({
           ctx.drawImage(media, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
           ctx.restore();
         }
-        const block = edit.captions.find((b) => b.start <= now && now < b.end);
-        if (block) {
-          const word =
-            edit.caption_style.karaoke &&
-            (edit.caption_style.animation ?? "none") === "none" &&
-            block.word_valid
-              ? block.words.find((w) => w.start <= now && now < w.end)?.word
-              : undefined;
-          ctx.save();
-          const elapsed = now - block.start,
-            remaining = block.end - now,
-            d = edit.caption_style.animation_duration ?? 0.18,
-            amount = edit.caption_style.animation_intensity ?? 0.5;
-          const q = clamp(elapsed / d, 0, 1),
-            mode = edit.caption_style.animation ?? "none";
-          if (mode === "fade")
-            ctx.globalAlpha = Math.min(q, clamp(remaining / d, 0, 1));
-          if (mode === "rise") ctx.translate(0, 50 * amount * (1 - q));
-          if (mode === "pop") {
-            const k = 1 - 0.15 * amount * (1 - q),
-              sx = edit.caption_style.x * 1080,
-              sy = edit.caption_style.y * 1920;
-            ctx.translate(sx, sy);
-            ctx.scale(k, k);
-            ctx.translate(-sx, -sy);
-          }
-          textLayer(
-            ctx,
-            block.text,
-            edit.caption_style,
-            word,
-            (now - block.start) / (block.end - block.start),
-          );
-          ctx.restore();
-        }
+        const page = plan?.pages.find((p) => p.start <= now && now < p.end);
+        if (page) drawCaption(ctx, page, edit.caption_style, now);
         const t = edit.title_layer;
         if (t.enabled && t.start <= now && now < t.end)
           textLayer(ctx, t.text, { ...edit.caption_style, ...t, lines: 3 });
@@ -307,6 +322,7 @@ export function Composition({
         video?.removeEventListener(name, paint);
     };
   }, [
+    plan,
     project.id,
     project.thumbnail,
     edit,

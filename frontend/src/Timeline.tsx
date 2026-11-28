@@ -491,8 +491,14 @@ export function Timeline({
                   .map((item) =>
                     block(
                       `element:${item.id}`,
-                      project.assets?.find((a) => a.id === item.asset_id)
-                        ?.name ?? "Asset indisponível",
+                      item.kind && item.kind !== "media"
+                        ? {
+                            rectangle: "Retângulo",
+                            square: "Quadrado",
+                            circle: "Círculo",
+                          }[item.kind]
+                        : (project.assets?.find((a) => a.id === item.asset_id)
+                            ?.name ?? "Asset indisponível"),
                       c.start + item.clip_start,
                       c.start + item.clip_start + item.duration,
                       "extra-video",

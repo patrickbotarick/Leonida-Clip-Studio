@@ -78,7 +78,18 @@ export function CanvasControls({
       const layer = next.edit.elements.find(
         (e) => selection === `element:${e.id}`,
       );
-      if (layer) Object.assign(layer, moveRect(r, dx, dy, resize));
+      if (layer) {
+        const moved = moveRect(r, dx, dy, resize);
+        if (resize && (layer.kind === "circle" || layer.kind === "square")) {
+          moved.w = Math.min(
+            moved.w,
+            1 - moved.x,
+            ((1 - moved.y) * 1920) / 1080,
+          );
+          moved.h = (moved.w * 1080) / 1920;
+        }
+        Object.assign(layer, moved);
+      }
     } else if (key === "extra_video" && next.edit.extra_video)
       Object.assign(next.edit.extra_video, moveRect(r, dx, dy, resize));
     else if (key === "caption" || key === "title") {

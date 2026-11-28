@@ -68,12 +68,36 @@ class CaptionStyle(Strict):
     x: float = Field(default=0.5, ge=0.1, le=0.9)
     y: float = Field(default=0.82, ge=0.1, le=0.9)
     width: float = Field(default=0.8, ge=0.2, le=0.9)
-    lines: int = Field(default=2, ge=1, le=4)
+    lines: int = Field(default=2, ge=1, le=2)
     margin: float = Field(default=0.05, ge=0.02, le=0.15)
     karaoke: bool = True
     animation: str = Field(default="none", pattern="^(none|fade|pop|rise)$")
     animation_duration: float = Field(default=0.18, ge=0.05, le=0.6)
     animation_intensity: float = Field(default=0.5, ge=0, le=1)
+    bold: bool = False
+    italic: bool = False
+    letter_spacing: float = Field(default=0, ge=-2, le=12)
+    line_spacing: float = Field(default=1.2, ge=0.9, le=2)
+    align: str = Field(default="center", pattern="^(left|center|right)$")
+    box_kind: str = Field(default="none", pattern="^(none|rectangle|rounded|band)$")
+    box_color: str = Field(default="#10131A", pattern="^#[0-9a-fA-F]{6}$")
+    box_border_color: str = Field(default="#F4F0E8", pattern="^#[0-9a-fA-F]{6}$")
+    box_border: float = Field(default=0, ge=0, le=12)
+    padding_x: float = Field(default=14, ge=0, le=80)
+    padding_y: float = Field(default=10, ge=0, le=80)
+    radius: float = Field(default=18, ge=0, le=80)
+    auto_size: bool = True
+    min_size: int = Field(default=24, ge=12, le=100)
+
+    @model_validator(mode="before")
+    @classmethod
+    def migrate_style(cls, value):
+        if isinstance(value, dict):
+            value = dict(value)
+            value["lines"] = min(2, value.get("lines", 2))
+            if "box_kind" not in value:
+                value["box_kind"] = "rectangle" if value.get("background") else "none"
+        return value
 
 
 class TitleLayer(Strict):
@@ -124,9 +148,27 @@ class ExtraVideo(TimedAsset):
 
 
 class Element(ExtraVideo):
+    asset_id: str = Field(default="", pattern=r"^([a-f0-9]{32})?$")
     id: str = Field(pattern=r"^[a-zA-Z0-9-]{1,80}$")
     track_id: str = Field(default="extra1", pattern=r"^[a-zA-Z0-9-]{1,80}$")
     visible: bool = True
+    kind: str = Field(default="media", pattern="^(media|rectangle|square|circle)$")
+    color: str = Field(default="#FFFFFF", pattern="^#[0-9a-fA-F]{6}$")
+    opacity: float = Field(default=1, ge=0, le=1)
+    border_color: str = Field(default="#10131A", pattern="^#[0-9a-fA-F]{6}$")
+    border_width: float = Field(default=0, ge=0, le=30)
+    radius: float = Field(default=0, ge=0, le=200)
+
+    @model_validator(mode="after")
+    def shape_ratio(self):
+        if self.kind == "media" and not self.asset_id:
+            raise ValueError("Escolha o asset do elemento.")
+        if self.kind in ("square", "circle"):
+            if abs(self.w * 1080 - self.h * 1920) > 2:
+                raise ValueError(
+                    "Círculo/quadrado precisam da mesma dimensão em pixels."
+                )
+        return self
 
 
 class Track(Strict):
@@ -321,7 +363,13 @@ def mutate(
                 "A edição mudou em outra janela. Recarregue o corte antes de salvar."
             )
         history = c.setdefault("history", {"undo": [], "redo": []})
-        snapshot = dict(edit=current, start=c["start"], end=c["end"], title=c["title"])
+        snapshot = dict(
+            edit=current,
+            start=c["start"],
+            end=c["end"],
+            title=c["title"],
+            title_origin=c.get("title_origin"),
+        )
         if action in ("undo", "redo"):
             source = history[action]
             if not source:
@@ -330,6 +378,11 @@ def mutate(
             history["redo" if action == "undo" else "undo"].append(snapshot)
             edit = target["edit"]
             c.update({k: target[k] for k in ("start", "end", "title")})
+            if "title_origin" in target:
+                if target["title_origin"] is None:
+                    c.pop("title_origin", None)
+                else:
+                    c["title_origin"] = target["title_origin"]
         else:
             edit = validate_edit(payload, current, c, p["meta"]["duration"])
             history["undo"] = (history["undo"] + [snapshot])[-50:]
@@ -337,6 +390,8 @@ def mutate(
             if changes:
                 if not 0 <= changes["start"] < changes["end"] <= p["meta"]["duration"]:
                     raise ValueError("Limites do corte fora do original.")
+                if changes["title"] != c["title"]:
+                    c["title_origin"] = "manual"
                 c.update({k: changes[k] for k in ("start", "end", "title")})
         edit["version"] = current["version"] + 1
         c.update(edit=edit, edited_at=time.time())
@@ -356,7 +411,8 @@ def merge_suggestions(project, generated):
     preserved = [
         c
         for c in existing
-        if c.get("edit")
+        if c.get("title_origin") == "manual"
+        or c.get("edit")
         or c.get("edited_at")
         or c.get("feedback")
         or c.get("status") in ("approved", "discarded")

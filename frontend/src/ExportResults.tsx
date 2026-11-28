@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { ExportReview } from "./Dialogs";
 import { api, Project, stamp, Job } from "./domain";
 
 export function ExportResults({
@@ -10,9 +11,15 @@ export function ExportResults({
   refresh: () => void;
   jobs?: Job[];
 }) {
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(""),
+    [reviewing, setReviewing] = useState<{ src: string; title: string } | null>(
+      null,
+    );
   return (
     <section>
+      {reviewing && (
+        <ExportReview {...reviewing} close={() => setReviewing(null)} />
+      )}
       <h2>{project.name}</h2>
       {message && <p role="status">{message}</p>}
       {!project.exports.length && (
@@ -99,25 +106,30 @@ export function ExportResults({
                 </p>
                 <div className="download-list">
                   <button
-                    onClick={(ev) => {
-                      const v = ev.currentTarget
-                        .closest("section")
-                        ?.querySelector("video");
-                      document
-                        .querySelectorAll<HTMLVideoElement>(
-                          ".export-result video",
-                        )
-                        .forEach((other) => {
-                          if (other !== v) other.pause();
-                        });
-                      void v?.play().catch((e) => setMessage(e.message));
-                    }}
+                    onClick={() =>
+                      setReviewing({
+                        src: base + c.mp4 + "?download=false",
+                        title: c.title,
+                      })
+                    }
                   >
                     Reproduzir
                   </button>
                   <a href={base + c.mp4} download>
                     Baixar MP4
                   </a>
+                  <button
+                    onClick={() =>
+                      void api<{ message: string }>(
+                        base.replace("/api", "") + c.mp4 + "/reveal",
+                        {},
+                      )
+                        .then((r) => setMessage(r.message))
+                        .catch((e) => setMessage(e.message))
+                    }
+                  >
+                    Mostrar na pasta
+                  </button>
                   <a href={base + c.srt} download>
                     Baixar SRT
                   </a>

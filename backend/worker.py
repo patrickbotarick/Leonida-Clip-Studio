@@ -216,6 +216,10 @@ def execute(job_id):
                     diagnostic=project.get("analysis_diagnostic"),
                 ),
             )
+    elif kind == "titles":
+        from .revision import generate_titles
+
+        generate_titles(project, config, job_id)
     elif kind == "contextual":
         pool = project.get("analysis_pool") or project.get("suggestions", [])
         fields = (
@@ -308,7 +312,9 @@ def execute(job_id):
         cut = next(c for c in project["suggestions"] if c["id"] == config["cut_id"])
         edit = editing.document(project, cut)
         offset = config.get("offset", 0)
-        name = f"clip-preview-{cut['id']}-{edit['version']}-{round(offset * 1000)}.mp4"
+        name = (
+            f"clip-preview-v06-{cut['id']}-{edit['version']}-{round(offset * 1000)}.mp4"
+        )
         path = project_dir(project["id"]) / name
         temp = path.with_suffix(".partial.mp4")
         meta = rendering.render(
@@ -325,6 +331,7 @@ def execute(job_id):
         cut.update(
             render_preview=name,
             render_preview_version=edit["version"],
+            render_engine_version=6,
             render_preview_offset=offset,
         )
     elif kind == "clip-thumbnails":

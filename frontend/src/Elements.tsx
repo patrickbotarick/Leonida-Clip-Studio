@@ -52,6 +52,14 @@ export function Elements({
   function patch(p: Partial<Element>) {
     if (!item) return;
     const next = { ...item, ...p };
+    if (next.kind === "circle" || next.kind === "square") {
+      if (p.h !== undefined) next.w = (next.h * 1920) / 1080;
+      else if (p.w !== undefined) next.h = (next.w * 1080) / 1920;
+      if (next.x + next.w > 1 || next.y + next.h > 1) {
+        setError("A forma proporcional deve caber no canvas.");
+        return;
+      }
+    }
     if (collision(next)) {
       setError(
         "Há outro elemento nesse intervalo da faixa. Escolha outra faixa ou ajuste o início.",
@@ -106,9 +114,56 @@ export function Elements({
     change({ tracks: nextTracks, elements: [...elements, layer] });
     select(`element:${layer.id}`);
   }
+  function addShape(kind: "rectangle" | "square" | "circle", copy?: Element) {
+    const id = uid(),
+      track = {
+        id: uid(),
+        name: "Formas " + (tracks.length + 1),
+        visible: true,
+      };
+    const clip_start = clamp(at, 0, Math.max(0, duration - 0.05));
+    const w = kind === "rectangle" ? 0.9 : 0.3,
+      h = kind === "rectangle" ? 0.05 : (w * 1080) / 1920;
+    const shape: Element = {
+      ...(copy ?? {
+        asset_id: "",
+        kind,
+        color: "#FFFFFF",
+        opacity: 1,
+        border_color: "#10131A",
+        border_width: 0,
+        radius: 0,
+        source_start: 0,
+        x: 0.05,
+        y: 0.3,
+        w,
+        h,
+        fit: "contain",
+        audio_enabled: false,
+        volume: 0,
+        visible: true,
+      }),
+      id,
+      track_id: track.id,
+      clip_start,
+      duration: Math.min(copy?.duration ?? 3, duration - clip_start),
+    };
+    change({ tracks: [...tracks, track], elements: [...elements, shape] });
+    select(`element:${id}`);
+  }
   return (
     <div className="elements-panel">
       <h3>Elementos e biblioteca local</h3>
+      <fieldset>
+        <legend>Sólidos e formas nativas</legend>
+        <div className="inline-actions">
+          <button onClick={() => addShape("rectangle")}>
+            Retângulo / faixa branca
+          </button>
+          <button onClick={() => addShape("square")}>Quadrado</button>
+          <button onClick={() => addShape("circle")}>Círculo</button>
+        </div>
+      </fieldset>
       <p className="small muted">
         Importe uma vez e reutilize. Faixas inferiores nesta lista são
         desenhadas acima. Título e legendas permanecem no topo.
@@ -238,8 +293,14 @@ export function Elements({
                 className={item?.id === e.id ? "selected" : ""}
                 onClick={() => select(`element:${e.id}`)}
               >
-                {assets.find((a) => a.id === e.asset_id)?.name ??
-                  "Arquivo indisponível"}{" "}
+                {e.kind && e.kind !== "media"
+                  ? {
+                      rectangle: "Retângulo",
+                      square: "Quadrado",
+                      circle: "Círculo",
+                    }[e.kind]
+                  : (assets.find((a) => a.id === e.asset_id)?.name ??
+                    "Arquivo indisponível")}{" "}
                 · {stamp(e.clip_start)}
               </button>
             ))}
@@ -247,7 +308,72 @@ export function Elements({
       ))}
       {item && (
         <section>
-          <h4>{asset?.name ?? "Asset indisponível"}</h4>
+          <h4>
+            {item.kind && item.kind !== "media"
+              ? "Forma nativa"
+              : (asset?.name ?? "Asset indisponível")}
+          </h4>
+          {item.kind && item.kind !== "media" && (
+            <>
+              <label>
+                Cor da forma
+                <input
+                  type="color"
+                  value={item.color ?? "#FFFFFF"}
+                  onChange={(e) => patch({ color: e.target.value })}
+                />
+              </label>
+              <label>
+                Opacidade
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step=".05"
+                  value={item.opacity ?? 1}
+                  onChange={(e) => patch({ opacity: +e.target.value })}
+                />
+              </label>
+              <label>
+                Cor da borda
+                <input
+                  type="color"
+                  value={item.border_color ?? "#10131A"}
+                  onChange={(e) => patch({ border_color: e.target.value })}
+                />
+              </label>
+              <label>
+                Espessura da borda (px)
+                <input
+                  type="number"
+                  min="0"
+                  max="30"
+                  value={item.border_width ?? 0}
+                  onChange={(e) =>
+                    patch({ border_width: clamp(+e.target.value, 0, 30) })
+                  }
+                />
+              </label>
+              {item.kind === "rectangle" && (
+                <label>
+                  Cantos arredondados (px)
+                  <input
+                    type="number"
+                    min="0"
+                    max="200"
+                    value={item.radius ?? 0}
+                    onChange={(e) =>
+                      patch({ radius: clamp(+e.target.value, 0, 200) })
+                    }
+                  />
+                </label>
+              )}
+              <p className="small muted">
+                Use as setas da faixa para enviar para frente/trás. Título e
+                legendas ficam acima.
+              </p>
+            </>
+          )}
           <label>
             Faixa
             <select
@@ -272,7 +398,12 @@ export function Elements({
               "h",
             ] as const
           )
-            .filter((k) => asset?.kind !== "image" || k !== "source_start")
+            .filter(
+              (k) =>
+                k !== "source_start" ||
+                ((!item.kind || item.kind === "media") &&
+                  asset?.kind !== "image"),
+            )
             .map((k) => (
               <label key={k}>
                 {
@@ -368,7 +499,14 @@ export function Elements({
             </>
           )}
           <div className="inline-actions">
-            <button disabled={!asset} onClick={() => asset && add(asset, item)}>
+            <button
+              disabled={!asset && (!item.kind || item.kind === "media")}
+              onClick={() =>
+                item.kind && item.kind !== "media"
+                  ? addShape(item.kind, item)
+                  : asset && add(asset, item)
+              }
+            >
               Duplicar no cursor
             </button>
             <button

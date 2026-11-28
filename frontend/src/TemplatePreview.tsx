@@ -1,95 +1,73 @@
 import React, { useState } from "react";
-import { createPortal } from "react-dom";
 import { Template } from "./domain";
-let current: HTMLVideoElement | null = null;
+import { Dialog } from "./Dialogs";
 export function TemplatePreview({ template }: { template: Template }) {
-  const id = template.id.startsWith("builtin-")
-    ? template.id
-    : `builtin-${template.layout.kind}`;
+  const id =
+    template.id === "builtin-clean"
+      ? "clean"
+      : template.id === "builtin-neon"
+        ? "neon"
+        : template.layout.kind;
   const [large, setLarge] = useState(false),
     [favorite, setFavorite] = useState(
       () => localStorage.getItem(`leonida-fav-${template.id}`) === "true",
     );
-  function play(el: HTMLVideoElement) {
-    if (current && current !== el) current.pause();
-    current = el;
-    void el.play().catch(() => {});
-  }
-  const media = (bigger = false) => (
-    <video
-      className={bigger ? "template-video large" : "template-video"}
-      poster={`/demos/${id}.jpg`}
-      preload="none"
-      muted
-      loop
-      playsInline
-      controls={bigger}
-      src={`/demos/${id}.mp4`}
-      onPlay={(ev) => {
-        if (current && current !== ev.currentTarget) current.pause();
-        current = ev.currentTarget;
-      }}
-      onMouseEnter={(ev) => {
-        if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
-          play(ev.currentTarget);
-      }}
-      onMouseLeave={(ev) => ev.currentTarget.pause()}
-      onFocus={(ev) => {
-        if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
-          play(ev.currentTarget);
-      }}
-      onBlur={(ev) => ev.currentTarget.pause()}
-      tabIndex={0}
+  const picture = (expanded = false) => (
+    <img
+      className={expanded ? "template-static large" : "template-static"}
+      src={`/template-previews/${id}.png`}
+      alt={`Imagem demonstrativa: ${template.name}`}
+      loading="lazy"
     />
   );
   return (
     <>
       <div className="template-demonstration">
-        {media()}
-        <span className="tag">9:16 · demonstração sintética</span>
+        {picture()}
+        <span className="tag">Imagem demonstrativa · 9:16</span>
       </div>
       <p className="small muted">
-        {template.layout.kind.includes("webcam")
-          ? "Gameplay e câmera em regiões separadas"
-          : template.layout.kind === "fill"
-            ? "Imagem preenchendo o vertical"
-            : "Composição com proporção preservada"}{" "}
-        · legenda {{none:"sem animação",fade:"fade",pop:"pop",rise:"subida"}[template.caption_style.animation ?? "none"]}
+        {id === "fit"
+          ? "O exemplo ilustra desfoque; este layout renderiza fundo sólido configurável. "
+          : id === "clean"
+            ? "A webcam flutuante do exemplo exige composição adicional manual. "
+            : id === "neon"
+              ? "O layout usa webcam acima; bordas decorativas do exemplo não são inseridas automaticamente. "
+              : "Bordas e decoração do exemplo são ilustrativas. "}{" "}
+        Aplique suas próprias regiões, textos e assets; a imagem não entra no
+        vídeo.{" "}
+        {template.id.startsWith("builtin-")
+          ? ""
+          : "Preset próprio: exemplo do layout base, sem reproduzir suas escolhas individuais."}
       </p>
       <div className="inline-actions">
         <button
-          onClick={() => {
-            const v = !favorite;
-            setFavorite(v);
-            localStorage.setItem(`leonida-fav-${template.id}`, String(v));
-          }}
           aria-pressed={favorite}
+          onClick={() => {
+            setFavorite(!favorite);
+            localStorage.setItem(
+              `leonida-fav-${template.id}`,
+              String(!favorite),
+            );
+          }}
         >
           {favorite ? "★ Favorito" : "☆ Favoritar"}
         </button>
         <button onClick={() => setLarge(true)}>Prévia maior</button>
       </div>
-      {large &&
-        createPortal(
-          <div className="modal-backdrop" onClick={() => setLarge(false)}>
-            <section
-              className="template-large panel"
-              role="dialog"
-              aria-modal="true"
-              aria-label={`Prévia ${template.name}`}
-              onClick={(e) => e.stopPropagation()}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") setLarge(false);
-              }}
-            >
-              {media(true)}
-              <button autoFocus onClick={() => setLarge(false)}>
-                Fechar prévia
-              </button>
-            </section>
-          </div>,
-          document.body,
-        )}
+      {large && (
+        <Dialog
+          title={`Imagem demonstrativa · ${template.name}`}
+          close={() => setLarge(false)}
+          className="static-template-dialog"
+        >
+          {picture(true)}
+          <p>
+            Imagem de referência; enquadramento do usuário é escolhido no
+            editor.
+          </p>
+        </Dialog>
+      )}
     </>
   );
 }

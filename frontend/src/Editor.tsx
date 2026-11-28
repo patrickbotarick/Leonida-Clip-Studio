@@ -33,6 +33,7 @@ import { Timeline } from "./Timeline";
 import { CanvasControls } from "./CanvasControls";
 import { CaptionPanel } from "./CaptionPanel";
 import { TemplatePreview } from "./TemplatePreview";
+import { FrameDialog } from "./FrameDialog";
 import { Elements } from "./Elements";
 import { Doc, ItemKey, reanchor } from "./interaction";
 import { useNotifications } from "./Notifications";
@@ -67,6 +68,18 @@ export function Editor({
   const [selection, setSelection] = useState<ItemKey>("composition"),
     [dragging, setDragging] = useState(false),
     [timelineHeight, setTimelineHeight] = useState(238);
+  const [expandedTools, setExpandedTools] = useState(
+      localStorage.getItem("leonida-tools-expanded") === "true",
+    ),
+    [propertyWidth, setPropertyWidth] = useState(
+      Number(localStorage.getItem("leonida-properties-width") ?? 350),
+    ),
+    [framing, setFraming] = useState(false);
+  const resizingProperties = useRef<{ x: number; width: number } | null>(null);
+  useEffect(() => {
+    localStorage.setItem("leonida-tools-expanded", String(expandedTools));
+    localStorage.setItem("leonida-properties-width", String(propertyWidth));
+  }, [expandedTools, propertyWidth]);
   const gesture = useRef(false),
     gestureBefore = useRef<Doc | null>(null),
     pendingSave = useRef<Promise<boolean> | null>(null);
@@ -95,6 +108,8 @@ export function Editor({
   const fontError = useProjectFont(
     project,
     doc?.edit.caption_style.font ?? "Arial",
+    doc?.edit.caption_style.bold,
+    doc?.edit.caption_style.italic,
   );
   draft.current = doc;
   function accept(value: Doc) {
@@ -363,11 +378,24 @@ export function Editor({
     edit({ layout: { ...layout, ...patch } });
   return (
     <div
-      className="clip-editor"
+      className={`clip-editor ${expandedTools ? "tools-expanded" : "tools-compact"}`}
       style={
-        { "--timeline-height": `${timelineHeight}px` } as React.CSSProperties
+        {
+          "--timeline-height": `${timelineHeight}px`,
+          "--property-width": `${clamp(propertyWidth, 280, Math.max(280, innerWidth * 0.45))}px`,
+          "--tools-width": expandedTools ? "180px" : "64px",
+        } as React.CSSProperties
       }
     >
+      {framing && (
+        <FrameDialog
+          project={project}
+          edit={e}
+          at={at}
+          close={() => setFraming(false)}
+          confirm={(layout) => edit({ layout })}
+        />
+      )}
       <header className="editor-top">
         <button
           onClick={() => {
@@ -448,6 +476,18 @@ export function Editor({
         className={`editor-workspace ${panel ? "" : "collapsed-properties"}`}
       >
         <nav className="editor-tools">
+          <button
+            title={
+              expandedTools ? "Recolher ferramentas" : "Expandir ferramentas"
+            }
+            aria-label={
+              expandedTools ? "Recolher ferramentas" : "Expandir ferramentas"
+            }
+            onClick={() => setExpandedTools(!expandedTools)}
+          >
+            {expandedTools ? "←" : "→"}
+            <span>Ferramentas</span>
+          </button>
           {[
             ["Layout", LayoutTemplate],
             ["Enquadramento", Scan],
@@ -460,6 +500,8 @@ export function Editor({
             return (
               <button
                 key={String(name)}
+                title={String(name)}
+                aria-label={String(name)}
                 className={tool === name ? "active" : ""}
                 onClick={() => {
                   if (name === "Legendas")
@@ -587,6 +629,8 @@ export function Editor({
               aria-label="Prévia fiel da composição"
             >
               {project.suggestions.find((c) => c.id === cutId)
+                ?.render_engine_version !== 6 ||
+              project.suggestions.find((c) => c.id === cutId)
                 ?.render_preview_version !== e.version ||
               serialize(doc) !== saved.current ||
               project.suggestions.find((c) => c.id === cutId)
@@ -633,9 +677,63 @@ export function Editor({
           />
         </section>
         {panel && (
+          <div
+            className="property-divider"
+            role="separator"
+            aria-label="Largura das propriedades"
+            aria-orientation="vertical"
+            aria-valuemin={280}
+            aria-valuemax={Math.max(280, innerWidth * 0.45)}
+            aria-valuenow={propertyWidth}
+            tabIndex={0}
+            onPointerDown={(ev) => {
+              resizingProperties.current = {
+                x: ev.clientX,
+                width: propertyWidth,
+              };
+              ev.currentTarget.setPointerCapture(ev.pointerId);
+            }}
+            onPointerMove={(ev) => {
+              const d = resizingProperties.current;
+              if (d)
+                setPropertyWidth(
+                  clamp(
+                    d.width + d.x - ev.clientX,
+                    280,
+                    Math.max(280, innerWidth * 0.45),
+                  ),
+                );
+            }}
+            onPointerUp={() => (resizingProperties.current = null)}
+            onPointerCancel={() => (resizingProperties.current = null)}
+            onKeyDown={(ev) => {
+              if (["ArrowLeft", "ArrowRight"].includes(ev.key)) {
+                ev.preventDefault();
+                setPropertyWidth((w) =>
+                  clamp(
+                    w + (ev.key === "ArrowLeft" ? 20 : -20),
+                    280,
+                    Math.max(280, innerWidth * 0.45),
+                  ),
+                );
+              }
+            }}
+          />
+        )}
+        {panel && (
           <aside className="editor-properties">
             <div className="properties-title">
               <h2>{tool}</h2>
+              <button
+                title="Restaurar organização"
+                onClick={() => {
+                  setPropertyWidth(350);
+                  setExpandedTools(false);
+                  setTimelineHeight(238);
+                }}
+              >
+                ↺
+              </button>
               <button
                 aria-label="Fechar propriedades"
                 onClick={() => setPanel(false)}
@@ -781,7 +879,7 @@ export function Editor({
                     >
                       <img
                         className="layout-poster"
-                        src={`/demos/builtin-${kind}.jpg`}
+                        src={`/template-previews/${kind}.png`}
                         alt="Demonstração da composição"
                       />
                       {name}
@@ -886,6 +984,15 @@ export function Editor({
             )}
             {tool === "Enquadramento" && (
               <>
+                <button
+                  className="primary"
+                  onClick={() => {
+                    video.current?.pause();
+                    setFraming(true);
+                  }}
+                >
+                  Selecionar regiões em área ampliada
+                </button>
                 <p className="muted">
                   Selecione a região no original. Arraste para criar ou mover;
                   use a alça no canto para redimensionar. As coordenadas são
@@ -1130,7 +1237,7 @@ export function Editor({
   );
 }
 
-function RegionPicker({
+export function RegionPicker({
   source,
   at,
   region,
@@ -1151,6 +1258,7 @@ function RegionPicker({
   name: string;
   onChange: (r: Region) => void;
 }) {
+  const [aspect, setAspect] = useState(16 / 9);
   const box = useRef<HTMLDivElement>(null),
     video = useRef<HTMLVideoElement>(null),
     drag = useRef<{
@@ -1174,6 +1282,13 @@ function RegionPicker({
     <div
       ref={box}
       className="region-picker"
+      style={{ aspectRatio: aspect }}
+      onLostPointerCapture={() => {
+        if (drag.current) {
+          drag.current = null;
+          onCancel();
+        }
+      }}
       onPointerDown={(ev) => {
         onBegin();
         const p = point(ev),
@@ -1233,6 +1348,11 @@ function RegionPicker({
           });
       }}
       onPointerUp={() => {
+        if (region && (region.w < 0.02 || region.h < 0.02)) {
+          drag.current = null;
+          onCancel();
+          return;
+        }
         drag.current = null;
         onEnd();
       }}
@@ -1247,7 +1367,10 @@ function RegionPicker({
         muted
         preload="metadata"
         onLoadedMetadata={() => {
-          if (video.current) video.current.currentTime = at;
+          if (video.current) {
+            setAspect(video.current.videoWidth / video.current.videoHeight);
+            video.current.currentTime = at;
+          }
         }}
       />
       {other && (

@@ -36,6 +36,7 @@ import { useNotifications } from "./Notifications";
 import { ContextStatus } from "./ContextStatus";
 import { PreviewMixer } from "./MediaTools";
 
+import { ClipReview, TitleTools } from "./Dialogs";
 import { TemplatePreview } from "./TemplatePreview";
 import { Library, ProjectActions, ProjectSummary } from "./Library";
 
@@ -79,6 +80,7 @@ export function Studio() {
     [sort, setSort] = useState("priority"),
     [galleryPage, setGalleryPage] = useState(0),
     [selection, setSelection] = useState<string[]>([]),
+    [reviewing, setReviewing] = useState(""),
     [playing, setPlaying] = useState(""),
     [batchTemplate, setBatchTemplate] = useState("builtin-fit");
   const [url, setUrl] = useState(""),
@@ -139,6 +141,7 @@ export function Studio() {
           "export",
           "analyze",
           "contextual",
+          "titles",
           "transcribe",
           "youtube-download",
         ].includes(j.kind)
@@ -691,6 +694,16 @@ export function Studio() {
         </div>
       </aside>
       <main className="studio-main">
+        {reviewing && project && (
+          <ClipReview
+            project={project}
+            cuts={clips}
+            id={reviewing}
+            close={() => setReviewing("")}
+            openEditor={editCut}
+            review={review}
+          />
+        )}
         <header className="studio-header">
           <div>
             <div className="eyebrow">CÓDIGO LEONIDA / LEONIDA CLIP STUDIO</div>
@@ -1215,6 +1228,15 @@ export function Studio() {
                   busy={busy}
                   refresh={() => void refresh()}
                 />
+                <TitleTools
+                  project={project}
+                  ids={
+                    selection.length
+                      ? selection
+                      : project.suggestions.map((c) => c.id)
+                  }
+                  refresh={() => void refresh()}
+                />
                 <div className="gallery-controls">
                   <div className="filter-tabs">
                     {[
@@ -1312,7 +1334,10 @@ export function Studio() {
                         cut={c}
                         selected={selection.includes(c.id)}
                         playing={playing === c.id}
-                        onPlay={() => setPlaying(playing === c.id ? "" : c.id)}
+                        onPlay={() => {
+                          setPlaying("");
+                          setReviewing(c.id);
+                        }}
                         onSelect={(yes) =>
                           setSelection(
                             yes
@@ -1457,7 +1482,7 @@ export function Studio() {
           </details>
         )}
         <footer>
-          LEONIDA CLIP STUDIO <span>Local · versão 0.5</span>
+          LEONIDA CLIP STUDIO <span>Local · versão 0.6</span>
           <span>Importar. Analisar. Escolher. Editar. Exportar.</span>
         </footer>
       </main>
@@ -1636,6 +1661,29 @@ function ClipCard({
             if (e.target.value !== cut.title) onTitle(e.target.value);
           }}
         />
+        {cut.suggested_title && (
+          <details className="small">
+            <summary>Título sugerido por {cut.title_generation?.model}</summary>
+            <p>{cut.suggested_title}</p>
+            <button
+              disabled={busy}
+              onClick={() => onTitle(cut.suggested_title!)}
+            >
+              Usar título sugerido
+            </button>
+          </details>
+        )}
+        {["failed", "needs_review"].includes(
+          cut.title_generation?.status ?? "",
+        ) && (
+          <p className="small warning">
+            {cut.title_generation?.status === "needs_review"
+              ? "Título precisa de revisão"
+              : "Título não gerado"}
+            : {cut.title_generation?.error}. Edição/exportação preservadas.
+          </p>
+        )}
+        <TitleTools project={project} ids={[cut.id]} refresh={() => {}} />
         <div className="card-original mono">
           Original {stamp(cut.start)} → {stamp(cut.end)}
         </div>

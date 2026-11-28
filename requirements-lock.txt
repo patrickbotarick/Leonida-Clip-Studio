@@ -48,3 +48,4 @@ uvicorn==0.34.2
 websockets==17.4
 yt-dlp==2026.11.23
 yt-dlp-ejs==0.8.0
+pillow==13.0.0

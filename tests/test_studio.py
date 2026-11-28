@@ -309,7 +309,9 @@ def test_ass_corrected_text_and_word_highlight():
         ]
     ).model_dump()
     ass = rendering.ass_document(doc, 10, 15)
-    assert "0:00:02.00" in ass and "Texto corrigido" in ass and "\\N" in ass
+    assert "0:00:02.00" in ass and "Texto corrigido" in ass and "linha dois" in ass
+    # Lines now have explicit measured positions, rather than relying on libass newline metrics.
+    assert ass.count("Dialogue: 11,") == 2
 
 
 def test_backend_exposes_clip_feedback_and_original_times():

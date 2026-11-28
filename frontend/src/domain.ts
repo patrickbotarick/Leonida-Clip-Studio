@@ -25,6 +25,20 @@ export type Layout = {
   gameplay: Region;
 };
 export type CaptionStyle = {
+  bold?: boolean;
+  italic?: boolean;
+  letter_spacing?: number;
+  line_spacing?: number;
+  align?: "left" | "center" | "right";
+  box_kind?: "none" | "rectangle" | "rounded" | "band";
+  box_color?: string;
+  box_border_color?: string;
+  box_border?: number;
+  padding_x?: number;
+  padding_y?: number;
+  radius?: number;
+  auto_size?: boolean;
+  min_size?: number;
   font: string;
   size: number;
   color: string;
@@ -79,6 +93,12 @@ export type Edit = {
 };
 export type Track = { id: string; name: string; visible: boolean };
 export type Element = TimedMedia & {
+  kind?: "media" | "rectangle" | "square" | "circle";
+  color?: string;
+  opacity?: number;
+  border_color?: string;
+  border_width?: number;
+  radius?: number;
   id: string;
   track_id: string;
   visible: boolean;
@@ -107,6 +127,9 @@ export type MediaAsset = {
 };
 export type Cut = {
   thumbnail?: string;
+  title_origin?: string;
+  suggested_title?: string;
+  title_generation?: { status: string; error?: string; model?: string };
   id: string;
   title: string;
   start: number;
@@ -123,6 +146,7 @@ export type Cut = {
   feedback?: { value: string; note: string };
   render_preview?: string;
   render_preview_version?: number;
+  render_engine_version?: number;
   render_preview_offset?: number;
 };
 export type Project = {

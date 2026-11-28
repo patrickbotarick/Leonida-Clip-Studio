@@ -83,6 +83,49 @@ def font_file(project, family):
     return Path(found["path"])
 
 
+@lru_cache(maxsize=1)
+def font_faces():
+    result = {}
+    for root in [
+        Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts",
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft/Windows/Fonts",
+    ]:
+        if not root.is_dir():
+            continue
+        for path in root.iterdir():
+            if path.suffix.lower() not in (".ttf", ".otf"):
+                continue
+            try:
+                family = font_info(path)
+                with TTFont(path, lazy=True) as f:
+                    bold = f["OS/2"].usWeightClass >= 600
+                    italic = bool(f["OS/2"].fsSelection & 1)
+                result.setdefault((family, bold, italic), path)
+            except Exception:
+                continue
+    return result
+
+
+def styled_font(project, style):
+    regular = font_file(project, style["font"])
+    bold, italic = bool(style.get("bold")), bool(style.get("italic"))
+    if not bold and not italic:
+        return regular
+    path = font_faces().get((style["font"], bold, italic))
+    if not path:
+        # Imported faces are real, never synthesize a weight silently.
+        with TTFont(regular, lazy=True) as f:
+            if (f["OS/2"].usWeightClass >= 600, bool(f["OS/2"].fsSelection & 1)) == (
+                bold,
+                italic,
+            ):
+                return regular
+        raise ValueError(
+            "Peso/itálico solicitado não disponível nesta família. Escolha outra fonte ou importe a face correspondente."
+        )
+    return path
+
+
 def asset(project, asset_id, kind):
     a = next(
         (
@@ -104,7 +147,7 @@ def asset(project, asset_id, kind):
 
 def validate(project, edit, check_font=True):
     if check_font:
-        font_file(project, edit["caption_style"]["font"])
+        styled_font(project, edit["caption_style"])
     layers = [(edit.get("music"), "music")] + [
         (e, None) for e in edit.get("elements", [])
     ]
@@ -112,6 +155,8 @@ def validate(project, edit, check_font=True):
         layers.append((edit["extra_video"], "video"))
     for layer, kind in layers:
         if not layer:
+            continue
+        if layer.get("kind", "media") != "media":
             continue
         entry = next(
             (a for a in project.get("assets", []) if a["id"] == layer["asset_id"]), None

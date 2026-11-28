@@ -1,3 +1,6 @@
+import hashlib
+import re
+import time
 import json
 import copy
 import math
@@ -241,7 +244,28 @@ def validate_review(review, pool, segments, config, duration):
         **candidate,
         "start": start,
         "end": end,
-        "title": review["title"][:160],
+        "title": review["title"][:160]
+        if not re.search(
+            r"trecho de fala|boa energia|bom contexto|corte interessante",
+            review["title"],
+            re.I,
+        )
+        else candidate["title"],
+        "suggested_title": review["title"][:160],
+        "title_origin": "suggested",
+        "title_generation": dict(
+            model=config.get("ollama_model"),
+            source="contextual_transcript",
+            text_version=hashlib.sha256(text.encode()).hexdigest(),
+            created=time.time(),
+            status="needs_review"
+            if re.search(
+                r"trecho de fala|boa energia|bom contexto|corte interessante",
+                review["title"],
+                re.I,
+            )
+            else "suggested",
+        ),
         "rationale": review["reason"][:1200] + " Evidência: " + evidence[:500],
         "excerpt": text,
         "method": "ollama",

@@ -462,7 +462,12 @@ type FontEntry = {
   label?: string;
   imported: boolean;
 };
-export function useProjectFont(project: Project, family: string) {
+export function useProjectFont(
+  project: Project,
+  family: string,
+  bold = false,
+  italic = false,
+) {
   const [state, setState] = useState("");
   useEffect(() => {
     let gone = false;
@@ -475,7 +480,8 @@ export function useProjectFont(project: Project, family: string) {
           );
         const face = new FontFace(
           family,
-          `url(/api/projects/${project.id}/fonts/${f.id})`,
+          `url(/api/projects/${project.id}/font-face?family=${encodeURIComponent(family)}&bold=${bold}&italic=${italic})`,
+          { weight: bold ? "700" : "400", style: italic ? "italic" : "normal" },
         );
         await face.load();
         document.fonts.add(face);
@@ -487,7 +493,7 @@ export function useProjectFont(project: Project, family: string) {
     return () => {
       gone = true;
     };
-  }, [project.id, family, project.assets?.length]);
+  }, [project.id, family, project.assets?.length, bold, italic]);
   return state;
 }
 export function FontPicker({
@@ -501,6 +507,18 @@ export function FontPicker({
   onChange: (font: string) => void;
   refresh: () => void;
 }) {
+  const [favorites, setFavorites] = useState<string[]>(() =>
+    JSON.parse(localStorage.getItem("leonida-font-favorites") ?? "[]"),
+  );
+  const [recent, setRecent] = useState<string[]>(() =>
+    JSON.parse(localStorage.getItem("leonida-font-recent") ?? "[]"),
+  );
+  const pick = (family: string) => {
+    onChange(family);
+    const next = [family, ...recent.filter((f) => f !== family)].slice(0, 5);
+    setRecent(next);
+    localStorage.setItem("leonida-font-recent", JSON.stringify(next));
+  };
   const [fonts, setFonts] = useState<FontEntry[]>([]),
     [search, setSearch] = useState(""),
     [revision, setRevision] = useState(0),
@@ -512,13 +530,39 @@ export function FontPicker({
   }, [project.id, revision]);
   return (
     <>
+      <div className="inline-actions">
+        <button
+          aria-pressed={favorites.includes(value)}
+          onClick={() => {
+            const next = favorites.includes(value)
+              ? favorites.filter((f) => f !== value)
+              : [...favorites, value];
+            setFavorites(next);
+            localStorage.setItem(
+              "leonida-font-favorites",
+              JSON.stringify(next),
+            );
+          }}
+        >
+          {favorites.includes(value) ? "★ Fonte favorita" : "☆ Favoritar fonte"}
+        </button>
+      </div>
+      <details>
+        <summary>Fontes favoritas e recentes</summary>
+        {[...new Set([...favorites, ...recent])].map((f) => (
+          <button key={f} onClick={() => pick(f)}>
+            {favorites.includes(f) ? "★ " : ""}
+            {f}
+          </button>
+        ))}
+      </details>
       <label>
         Pesquisar fontes
         <input value={search} onChange={(ev) => setSearch(ev.target.value)} />
       </label>
       <label>
         Fonte verificada
-        <select value={value} onChange={(ev) => onChange(ev.target.value)}>
+        <select value={value} onChange={(ev) => pick(ev.target.value)}>
           {!fonts.some((f) => f.family === value) && (
             <option value={value}>{value} · verificando/disponibilidade</option>
           )}
@@ -671,38 +715,40 @@ export function PreviewMixer({
   return (
     <>
       {elementMedia &&
-        (edit.elements ?? []).map((layer) => {
-          const asset = project.assets?.find((a) => a.id === layer.asset_id);
-          const src = `/api/projects/${project.id}/media-assets/${layer.asset_id}`;
-          return asset?.kind === "image" ? (
-            <img
-              key={layer.id}
-              ref={(el) => {
-                if (el) elementMedia.current[layer.id] = el;
-                else delete elementMedia.current[layer.id];
-              }}
-              hidden
-              src={src}
-              alt=""
-            />
-          ) : (
-            <video
-              key={layer.id}
-              ref={(el) => {
-                if (el) elementMedia.current[layer.id] = el;
-                else {
-                  const old = elementMedia.current[layer.id];
-                  if (old instanceof HTMLVideoElement) old.pause();
-                  delete elementMedia.current[layer.id];
-                }
-              }}
-              hidden
-              playsInline
-              preload="auto"
-              src={src}
-            />
-          );
-        })}
+        (edit.elements ?? [])
+          .filter((layer) => !layer.kind || layer.kind === "media")
+          .map((layer) => {
+            const asset = project.assets?.find((a) => a.id === layer.asset_id);
+            const src = `/api/projects/${project.id}/media-assets/${layer.asset_id}`;
+            return asset?.kind === "image" ? (
+              <img
+                key={layer.id}
+                ref={(el) => {
+                  if (el) elementMedia.current[layer.id] = el;
+                  else delete elementMedia.current[layer.id];
+                }}
+                hidden
+                src={src}
+                alt=""
+              />
+            ) : (
+              <video
+                key={layer.id}
+                ref={(el) => {
+                  if (el) elementMedia.current[layer.id] = el;
+                  else {
+                    const old = elementMedia.current[layer.id];
+                    if (old instanceof HTMLVideoElement) old.pause();
+                    delete elementMedia.current[layer.id];
+                  }
+                }}
+                hidden
+                playsInline
+                preload="auto"
+                src={src}
+              />
+            );
+          })}
       <audio
         ref={music}
         hidden

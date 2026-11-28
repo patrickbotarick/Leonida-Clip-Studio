@@ -371,6 +371,8 @@ def review(key: str, cut_id: str, edit: Review):
     cut = next((s for s in p["suggestions"] if s["id"] == cut_id), None)
     if not cut:
         raise HTTPException(404)
+    if cut["title"] != edit.title:
+        cut["title_origin"] = "manual"
     cut.update(edit.model_dump())
     if p.get("editorial") != "completed":
         p["editorial"] = "in_review"
@@ -483,6 +485,9 @@ app.include_router(studio_router)
 from .library import router as library_router
 
 app.include_router(library_router)
+from .revision import router as revision_router
+
+app.include_router(revision_router)
 
 if (ROOT / "frontend" / "dist").is_dir():
     app.mount(

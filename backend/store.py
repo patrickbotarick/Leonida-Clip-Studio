@@ -24,6 +24,9 @@ def connect():
     db.execute(
         "CREATE TABLE IF NOT EXISTS templates (id TEXT PRIMARY KEY, body TEXT NOT NULL)"
     )
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS caption_presets (id TEXT PRIMARY KEY, body TEXT NOT NULL)"
+    )
     try:
         with db:
             yield db
@@ -32,7 +35,7 @@ def connect():
 
 
 def put(table, obj):
-    assert table in ("projects", "jobs", "templates")
+    assert table in ("projects", "jobs", "templates", "caption_presets")
     obj["updated"] = time.time()
     with connect() as db:
         if table == "jobs":
@@ -52,7 +55,7 @@ def put(table, obj):
 
 
 def get(table, key):
-    assert table in ("projects", "jobs", "templates")
+    assert table in ("projects", "jobs", "templates", "caption_presets")
     with connect() as db:
         row = db.execute(f"SELECT body FROM {table} WHERE id=?", (key,)).fetchone()
     if not row:
@@ -66,7 +69,7 @@ def get(table, key):
 
 
 def all_rows(table):
-    assert table in ("projects", "jobs", "templates")
+    assert table in ("projects", "jobs", "templates", "caption_presets")
     with connect() as db:
         rows = db.execute(f"SELECT body FROM {table}").fetchall()
     return sorted(

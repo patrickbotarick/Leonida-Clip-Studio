@@ -492,7 +492,8 @@ def templates():
     neon["caption_style"].update(
         color="#39D7E8", highlight="#FF3FA4", outline_color="#172A46", animation="pop"
     )
-    neon["layout"]["background"] = "#172A46"
+    neon["layout"].update(background="#172A46", kind="webcam-top")
+    neon["caption_style"].update(color="#FFFFFF", highlight="#FFC857")
     built += [clean, neon]
     return built + all_rows("templates")
 

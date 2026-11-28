@@ -149,6 +149,7 @@ def test_integrated_render_multiple_elements_image_music_and_animation(tmp_path)
         asset_id=music, duration=4, volume=0.15, fade_in=0.1, fade_out=0.2
     ).model_dump()
     edit["tracks"] = [
+        dict(id="band", name="Faixa branca", visible=True),
         dict(id="memes", name="Memes", visible=True),
         dict(id="image", name="Imagem", visible=True),
     ]
@@ -169,6 +170,20 @@ def test_integrated_render_multiple_elements_image_music_and_animation(tmp_path)
     ]
     edit["elements"].append(
         editing.Element(
+            id="band",
+            kind="rectangle",
+            track_id="band",
+            clip_start=0,
+            duration=4,
+            x=0,
+            y=0.30,
+            w=1,
+            h=0.08,
+            color="#FFFFFF",
+        ).model_dump()
+    )
+    edit["elements"].append(
+        editing.Element(
             id="png",
             asset_id=aid,
             track_id="image",
@@ -180,7 +195,9 @@ def test_integrated_render_multiple_elements_image_music_and_animation(tmp_path)
             h=0.15,
         ).model_dump()
     )
-    edit["caption_style"].update(animation="pop", karaoke=False)
+    edit["caption_style"].update(
+        animation="pop", karaoke=False, color="#10131A", outline=0, y=0.34, size=48
+    )
     edit["captions"] = [
         editing.Block(id="caption", start=0, end=4, text="LEGENDA ANIMADA").model_dump()
     ]
@@ -225,6 +242,7 @@ def test_integrated_render_multiple_elements_image_music_and_animation(tmp_path)
         first[1080, 340, 1] > 180 and second[1080, 340, 1] > 180
     )  # transparent corner reveals underlying video
     assert first[150, 500, 0] > 180 and first[150, 500, 2] < 70  # camera red
+    assert min(first[600, 20]) > 230  # native strip between webcam and gameplay
     # Native final stream actually contains original 440Hz, music 220Hz; opt-in video audio 1800Hz absent.
     audio = np.frombuffer(
         media.run(
@@ -249,7 +267,7 @@ def test_integrated_render_multiple_elements_image_music_and_animation(tmp_path)
     early = frame(0.02)
     settled = frame(0.4)
     assert (
-        np.abs(early[1480:1780].astype(float) - settled[1480:1780].astype(float)).sum()
+        np.abs(early[600:710].astype(float) - settled[600:710].astype(float)).sum()
         > 1000
     )  # animation is burned into pixels
     assert "\\fscx" in target.with_suffix(".ass").read_text(encoding="utf-8")

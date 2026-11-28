@@ -1,6 +1,7 @@
 """Shared composition renderer. Only image streams are duplicated; audio is mapped once."""
 
-import textwrap
+import copy
+from . import caption_layout
 from pathlib import Path
 
 from . import editing, media, assets
@@ -11,15 +12,37 @@ def even(value):
 
 
 def wrap(text, style):
-    # Width and font size use 1080x1920 design pixels in both renderer and browser.
-    columns = max(3, int(1080 * style["width"] / style["size"]))
-    lines = []
+    from PIL import ImageFont
+
+    font = ImageFont.truetype(
+        str(
+            assets.styled_font(
+                {},
+                dict(
+                    font=style.get("font", "Arial"),
+                    bold=style.get("bold", False),
+                    italic=style.get("italic", False),
+                ),
+            )
+        ),
+        style["size"],
+    )
+    limit = 1080 * style["width"] - 2 * (
+        style.get("padding_x", 14) + style.get("outline", 3) + 3
+    )
+    result = []
     for paragraph in text.split("\n"):
-        lines.extend(
-            textwrap.wrap(paragraph, width=columns, break_long_words=True) or [""]
-        )
-    # Never silently drop corrected text: overflow is split into timed events below.
-    return lines
+        line = ""
+        for word in paragraph.split():
+            candidate = (line + " " + word).strip()
+            if line and font.getlength(candidate) > limit:
+                result.append(line)
+                line = word
+            else:
+                line = candidate
+        if line:
+            result.append(line)
+    return result
 
 
 def ass_time(seconds):
@@ -40,7 +63,8 @@ def escape(text):
     )
 
 
-def ass_document(edit, start, end):
+def ass_document(edit, start, end, project=None):
+    edit = editing.Edit.model_validate(edit).model_dump()
     st = edit["caption_style"]
     title = dict(edit["title_layer"])
     # Preserve all title text while fitting even deliberately narrow/large settings.
@@ -55,12 +79,11 @@ def ass_document(edit, start, end):
         ("Title", dict(st, **{k: title[k] for k in ("size", "color", "background")})),
     ]:
         alpha = round(255 * (1 - st.get("background_opacity", 1)))
+        title_box = name == "Title" and style["background"]
         outline_color = (
-            f"&H{alpha:02X}1A1310"
-            if style["background"]
-            else ass_color(st["outline_color"])
+            f"&H{alpha:02X}1A1310" if title_box else ass_color(st["outline_color"])
         )
-        header += f"Style: {name},{st['font']},{style['size']},{ass_color(style['color'])},{ass_color(st['highlight'])},{outline_color},&H{alpha:02X}1A1310,0,0,0,0,100,100,0,0,{3 if style['background'] else 1},{st['outline']},0,5,30,30,30,1\n"
+        header += f"Style: {name},{st['font']},{style['size']},{ass_color(style['color'])},{ass_color(st['highlight'])},{outline_color},&H{alpha:02X}1A1310,0,0,0,0,100,100,0,0,{3 if title_box else 1},{st['outline']},0,5,30,30,30,1\n"
     header += "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     events = []
 
@@ -101,69 +124,104 @@ def ass_document(edit, start, end):
             f"Dialogue: {1 if name == 'Title' else 0},{ass_time(a - start)},{ass_time(b - start)},{name},,0,0,0,,{pos}{text}\n"
         )
 
-    for block in edit["captions"]:
-        lines = wrap(block["text"], st)
-        groups = [lines[i : i + st["lines"]] for i in range(0, len(lines), st["lines"])]
-        karaoke = (
-            st["karaoke"]
-            and st.get("animation", "none") == "none"
-            and block.get("word_valid")
-            and block.get("words")
-            and sum(len(line.split()) for line in lines) == len(block.get("words", []))
+    planned = caption_layout.plan(project or {}, edit)
+    if planned["warnings"]:
+        raise ValueError(" ".join(planned["warnings"]))
+
+    def drawing(
+        a,
+        b,
+        path,
+        x,
+        y,
+        color,
+        opacity=1,
+        border=0,
+        border_color="#10131A",
+        layer=0,
+        animation="",
+    ):
+        a, b = max(a, start), min(b, end)
+        if a >= b:
+            return
+        alpha = round(255 * (1 - opacity))
+        tag = f"{{\\an7\\pos({x:.3f},{y:.3f})\\p1\\bord{border}\\shad0\\1c{ass_color(color)}&\\3c{ass_color(border_color)}&\\1a&H{alpha:02X}&\\3a&H{alpha:02X}&{animation}}}"
+        events.append(
+            f"Dialogue: {layer},{ass_time(a - start)},{ass_time(b - start)},Caption,,0,0,0,,{tag}{path}{{\\p0}}\n"
         )
-        if karaoke:
-            words = block["words"]
-            boundaries = sorted(
-                {max(start, block["start"]), min(end, block["end"])}
-                | {w[k] for w in words for k in ("start", "end") if start < w[k] < end}
+
+    from .vectors import shape_path
+
+    for page in planned["pages"]:
+        a, b = page["start"], page["end"]
+        if b <= start or a >= end:
+            continue
+        box = page["box"]
+        mode = st["animation"]
+        ms = min(round(st["animation_duration"] * 1000), round((b - a) * 500))
+        animation = f"\\fad({ms},{ms})" if mode == "fade" else ""
+        kind = st["box_kind"]
+        if kind != "none":
+            drawing(
+                a,
+                b,
+                shape_path(
+                    box["w"],
+                    box["h"],
+                    "rectangle",
+                    st["radius"] if kind == "rounded" else 0,
+                ),
+                box["x"],
+                box["y"],
+                st["box_color"],
+                st["background_opacity"],
+                st["box_border"],
+                st["box_border_color"],
+                10,
+                animation,
             )
-            for a, b in zip(boundaries, boundaries[1:]):
-                if a < block["start"] or b > block["end"]:
+        for row, line in enumerate(page["lines"]):
+            top = (
+                box["y"]
+                + box["h"] / 2
+                + (row - (len(page["lines"]) - 1) / 2) * page["line_height"]
+                - page["font_size"] * 0.6
+            )
+            boundaries = (
+                sorted(
+                    {a, b}
+                    | {
+                        w[k]
+                        for w in line["words"]
+                        for k in ("start", "end")
+                        if a < w[k] < b
+                    }
+                )
+                if st["karaoke"] and mode == "none" and not page["approximate"]
+                else [a, b]
+            )
+            for left, right in zip(boundaries, boundaries[1:]):
+                if right <= start or left >= end:
                     continue
-                parts = []
-                mid = (a + b) / 2
-                active = max(
-                    [i for i, w in enumerate(words) if w["start"] <= mid] or [0]
-                )
-                offset = 0
-                chosen = groups[0]
-                for group in groups:
-                    length = sum(len(line.split()) for line in group)
-                    if offset <= active < offset + length:
-                        chosen = group
-                        break
-                    offset += length
-                group_words = words[
-                    offset : offset + sum(len(line.split()) for line in chosen)
-                ]
-                breaks = set()
-                count = 0
-                for line in chosen[:-1]:
-                    count += len(line.split())
-                    breaks.add(count)
-                for index, w in enumerate(group_words):
-                    color = (
-                        st["highlight"]
-                        if w["start"] <= (a + b) / 2 < w["end"]
-                        else st["color"]
+                text = escape(line["text"])
+                if len(boundaries) > 2:
+                    text = " ".join(
+                        f"{{\\c{ass_color(st['highlight'] if w['start'] <= (left + right) / 2 < w['end'] else st['color'])}&}}"
+                        + escape(w["text"])
+                        for w in line["words"]
                     )
-                    parts.append(
-                        ("\\N" if index in breaks else " " if index else "")
-                        + f"{{\\c{ass_color(color)}&}}"
-                        + escape(w["word"].strip())
+                tag = f"\\an7\\pos({line['x']:.3f},{top:.3f})\\fs{page['font_size']}\\fsp{st['letter_spacing']}\\b{-1 if st['bold'] else 0}\\i{-1 if st['italic'] else 0}\\bord{st['outline']}\\3c{ass_color(st['outline_color'])}&"
+                if mode == "pop":
+                    scale = 100 - 15 * st["animation_intensity"]
+                    tag += f"\\fscx{scale}\\fscy{scale}\\t(0,{ms},\\fscx100\\fscy100)"
+                if mode == "rise":
+                    tag = tag.replace(
+                        f"\\pos({line['x']:.3f},{top:.3f})",
+                        f"\\move({line['x']:.3f},{top + 50 * st['animation_intensity']:.3f},{line['x']:.3f},{top:.3f},0,{ms})",
                     )
-                # Word-preserving line wrapping is approximated in browser; render is authoritative.
-                text = "".join(parts).strip()
-                event(a, b, "Caption", text, st)
-        else:
-            for i, group in enumerate(groups):
-                a = block["start"] + (block["end"] - block["start"]) * i / max(
-                    1, len(groups)
+                events.append(
+                    f"Dialogue: 11,{ass_time(max(left, start) - start)},{ass_time(min(right, end) - start)},Caption,,0,0,0,,{{{tag}{animation}}}{text}\n"
                 )
-                b = block["start"] + (block["end"] - block["start"]) * (i + 1) / max(
-                    1, len(groups)
-                )
-                event(a, b, "Caption", escape("\n".join(group)), st)
     if title["enabled"]:
         title_style = dict(st, **title)
         event(
@@ -257,11 +315,24 @@ def graph(
     visible_tracks = {t["id"]: t["visible"] for t in edit.get("tracks", [])}
     previous = "squarepixels"
     for i, layer in enumerate(layers):
-        if (
-            not layer.get("visible", True)
-            or not visible_tracks.get(layer["track_id"], True)
-            or layer["id"] not in indices
+        if not layer.get("visible", True) or not visible_tracks.get(
+            layer["track_id"], True
         ):
+            continue
+        if layer.get("kind", "media") != "media":
+            from .vectors import shape_ass
+
+            if not subtitles:
+                raise ValueError("Documento de render necessário para formas")
+            shape_file = Path(subtitles).with_name(f"shape-{layer['id']}.ass")
+            shape_file.write_text(
+                shape_ass(layer, layer["clip_start"] - offset), encoding="utf-8"
+            )
+            escaped = shape_file.as_posix().replace(":", "\\:")
+            filters.append(f"[{previous}]ass=filename='{escaped}'[stack{i}]")
+            previous = f"stack{i}"
+            continue
+        if layer["id"] not in indices:
             continue
         index = indices[layer["id"]]
         w, h = even(width * layer["w"]), even(height * layer["h"])
@@ -368,7 +439,11 @@ def render(
         min(cut["end"], cut["start"] + offset + 5) if short else cut["end"],
     )
     ass = Path(path).with_suffix(".ass")
-    ass.write_text(ass_document(edit, start, end), encoding="utf-8")
+    ass_edit = copy.deepcopy(edit)
+    if not burn:
+        ass_edit["captions"] = []
+        ass_edit["title_layer"]["enabled"] = False
+    ass.write_text(ass_document(ass_edit, start, end, project), encoding="utf-8")
     track = project.get("audio_settings", {}).get(
         "output_track", project.get("preview_track")
     )
@@ -384,7 +459,9 @@ def render(
     layers = [("music", edit.get("music"))] + [
         (e["id"], e)
         for e in edit["elements"]
-        if e["visible"] and visible_tracks.get(e["track_id"], True)
+        if e.get("kind", "media") == "media"
+        and e["visible"]
+        and visible_tracks.get(e["track_id"], True)
     ]
     for key, layer in layers:
         if layer:
@@ -407,7 +484,9 @@ def render(
     vf = graph(
         project,
         edit,
-        ass if burn else None,
+        ass
+        if burn or any(e.get("kind", "media") != "media" for e in edit["elements"])
+        else None,
         width,
         height,
         {k: v for k, v in inputs.items() if k != "music"},

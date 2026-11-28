@@ -1,5 +1,12 @@
 # Leonida Clip Studio
 
+## Novidades 0.6 — revisão e edição visual
+
+Revisão e enquadramento ampliados, ferramentas ajustáveis, títulos independentes
+por Ollama, plano medido de legendas, presets, formas nativas, sete PNGs demonstrativos
+e Mostrar na pasta. Veja [uso, correções e limites da 0.6](docs/VERSION_06.md).
+
+
 Aplicativo local: **Importar → Analisar → Escolher cortes → Editar → Exportar**.
 A versão 0.4 evolui o protótipo, preservando projetos, originais e exportações.
 Interface PT-BR para gameplay e comentários do canal Código Leonida.

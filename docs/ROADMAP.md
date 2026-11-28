@@ -1,3 +1,20 @@
+# Entrega 0.6 — revisão e legendas
+
+- [x] A. Reproduzir o corte em cópia; medir fonte e compartilhar páginas/tempos.
+- [x] B. Diálogos de revisão/exportação e enquadramento ampliado com rascunho.
+- [x] C. Ferramentas compactas/expandidas e propriedades redimensionáveis.
+- [x] D. Titulação independente por Ollama, metadados e proteção de títulos manuais.
+- [x] E. Tipografia, fundos vetoriais e presets independentes de legenda.
+- [x] F. Formas nativas na coleção/timeline/canvas/render.
+- [x] G. Sete imagens aprovadas incorporadas como prévias estáticas.
+- [x] H. Mostrar MP4 no Explorer com resolução segura pelo backend.
+- [x] I. Render, testes, UI, documentação e push normal.
+
+Base main ab80c55; nenhum AGENTS.md encontrado. Corte relatado localizado na área
+de dados, já renomeado; edição real preservada e comparada ao backup. Backup SQLite local em .runtime.
+
+Evidências e limites: [UX_AUDIT.md](UX_AUDIT.md) e [VERSION_06.md](VERSION_06.md).
+
 # Entrega 0.5 — plano integrado
 
 - [x] A. Tempos finitos, cursor e responsividade; preservar conteúdo no trim.
