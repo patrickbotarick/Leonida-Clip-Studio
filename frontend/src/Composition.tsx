@@ -3,6 +3,12 @@ import { CaptionStyle, Edit, frames, Layout, Project } from "./domain";
 import { textRect, Rect } from "./interaction";
 import { useCaptionPlan, drawCaption } from "./CaptionLayout";
 import { useProjectFont } from "./MediaTools";
+import { layoutAt } from "./motion";
+
+function TextFont({project,style}:{project:Project;style:Partial<CaptionStyle>}) {
+  useProjectFont(project,style.font||'Arial',style.bold,style.italic);
+  return null;
+}
 
 function projected(
   source: CanvasImageSource,
@@ -125,7 +131,7 @@ export function Composition({
             source instanceof HTMLVideoElement
               ? source.videoHeight
               : source.naturalHeight,
-            edit.layout,
+            layoutAt(edit, video?.currentTime ?? at),
           );
         else {
           ctx.fillStyle = edit.layout.background;
@@ -225,6 +231,9 @@ export function Composition({
           );
           if (titlePage) drawCaption(ctx, titlePage, t as CaptionStyle, now);
         }
+        for(const page of plan?.text_pages || []) {
+          if(page.start<=now && now<page.end)drawCaption(ctx,page,page.style,now);
+        }
         if (guides) {
           const m = edit.caption_style.margin;
           ctx.setLineDash([10, 10]);
@@ -272,7 +281,7 @@ export function Composition({
     cutStart,
   ]);
   return (
-    <canvas
+    <><canvas
       ref={canvas}
       width={1080}
       height={1920}
@@ -318,6 +327,6 @@ export function Composition({
                 : "Enquadramento",
         );
       }}
-    />
+    />{(edit.texts||[]).filter(t=>t.enabled).map(t=><TextFont key={t.id} project={project} style={t}/>)}</>
   );
 }

@@ -145,8 +145,11 @@ def ass_document(edit, start, end, project=None):
     from .vectors import shape_path
 
     phases = []
-    for original in planned["pages"] + planned.get("title_pages", []):
-        style = title if original["block_id"] == "title" else edit["caption_style"]
+    text_styles={'text:'+t['id']:t for t in edit.get('texts',[])}
+    def page_style(page):
+        return text_styles.get(page['block_id'], title if page['block_id']=='title' else edit['caption_style'])
+    for original in planned["pages"] + planned.get("title_pages", []) + planned.get('text_pages',[]):
+        style = page_style(original)
         if (
             style.get("animation_in", "none") != "none"
             or style.get("animation_out", "none") != "none"
@@ -164,7 +167,7 @@ def ass_document(edit, start, end, project=None):
         else:
             phases.append((original, "middle"))
     for page, phase in phases:
-        st = title if page["block_id"] == "title" else edit["caption_style"]
+        st = page_style(page)
         a, b = page["start"], page["end"]
         if b <= start or a >= end:
             continue
@@ -244,69 +247,74 @@ def ass_document(edit, start, end, project=None):
 
 
 def graph(
-    project, edit, subtitles=None, width=1080, height=1920, extra_index=None, offset=0
+    project, edit, subtitles=None, width=1080, height=1920, extra_index=None, offset=0,
+    start=0, end=None, command_directory=None
 ):
-    layout = edit["layout"]
-    boxes = editing.frames(layout)
-    source = f"0:{project['meta']['video_index']}"
-    filters = (
-        [
-            f"[{source}]split={len(boxes)}"
-            + "".join(f"[src{i}]" for i in range(len(boxes)))
-        ]
-        if len(boxes) > 1
-        else [f"[{source}]null[src0]"]
-    )
-    labels = []
-    for i, (kind, box) in enumerate(boxes):
-        region = layout.get(kind)
-        if region is None:
-            raise ValueError(
-                "Selecione manualmente a região da webcam no vídeo original antes de renderizar este template."
-            )
-        sw, sh = project["meta"]["width"], project["meta"]["height"]
-        x, y = (
-            even(region["x"] * sw) if region["x"] else 0,
-            even(region["y"] * sh) if region["y"] else 0,
-        )
-        cw, ch = even(region["w"] * sw), even(region["h"] * sh)
-        cw, ch = min(cw, sw - x), min(ch, sh - y)
-        fw, fh = even(box["w"] * width), even(box["h"] * height)
-        fit = (
-            "cover"
-            if layout["kind"] == "fill"
-            else "contain"
-            if layout["kind"] in ("fit", "title")
-            else region["fit"]
-        )
-        scale = f"scale={fw}:{fh}:force_original_aspect_ratio={'increase' if fit == 'cover' else 'decrease'}:force_divisible_by=2"
-        if layout["kind"] == "fill":
-            # Zoom first, then pan over all surplus pixels, identical to browser projection.
-            scale += f",scale=trunc(iw*{layout['zoom']}/2)*2:trunc(ih*{layout['zoom']}/2)*2,crop={fw}:{fh}:(iw-ow)*{layout['pan_x']}:(ih-oh)*{layout['pan_y']}"
-        elif fit == "cover":
-            scale += f",crop={fw}:{fh}:(iw-ow)/2:(ih-oh)/2"
-        else:
-            scale += (
-                f",pad={fw}:{fh}:(ow-iw)/2:(oh-ih)/2:color=0x{layout['background'][1:]}"
-            )
-        filters.append(f"[src{i}]crop={cw}:{ch}:{x}:{y},{scale},setsar=1[r{i}]")
-        labels.append(f"[r{i}]")
-    if len(boxes) > 1:
-        # Frames cover the canvas exactly, with the even rounding remainder assigned below.
-        filters.append(
-            "".join(labels)
-            + f"vstack=inputs={len(boxes)},scale={width}:{height}[composed]"
-        )
+    if edit.get("camera"):
+        from .camera_render import compose
+        filters = compose(project, edit, start, end or project["meta"]["duration"], width, height, command_directory or Path(subtitles).parent)
     else:
-        filters.append(
-            "[r0]"
-            + (
-                f"pad={width}:{height}:0:{round(boxes[0][1]['y'] * height)}:color=0x{layout['background'][1:]}"
-                if layout["kind"] == "title"
-                else "null"
-            )
-            + "[composed]"
+        layout = edit["layout"]
+        boxes = editing.frames(layout)
+        source = f"0:{project['meta']['video_index']}"
+        filters = (
+            [
+                f"[{source}]split={len(boxes)}"
+                + "".join(f"[src{i}]" for i in range(len(boxes)))
+            ]
+            if len(boxes) > 1
+            else [f"[{source}]null[src0]"]
         )
+        labels = []
+        for i, (kind, box) in enumerate(boxes):
+            region = layout.get(kind)
+            if region is None:
+                raise ValueError(
+                    "Selecione manualmente a região da webcam no vídeo original antes de renderizar este template."
+                )
+            sw, sh = project["meta"]["width"], project["meta"]["height"]
+            x, y = (
+                even(region["x"] * sw) if region["x"] else 0,
+                even(region["y"] * sh) if region["y"] else 0,
+            )
+            cw, ch = even(region["w"] * sw), even(region["h"] * sh)
+            cw, ch = min(cw, sw - x), min(ch, sh - y)
+            fw, fh = even(box["w"] * width), even(box["h"] * height)
+            fit = (
+                "cover"
+                if layout["kind"] == "fill"
+                else "contain"
+                if layout["kind"] in ("fit", "title")
+                else region["fit"]
+            )
+            scale = f"scale={fw}:{fh}:force_original_aspect_ratio={'increase' if fit == 'cover' else 'decrease'}:force_divisible_by=2"
+            if layout["kind"] == "fill":
+                # Zoom first, then pan over all surplus pixels, identical to browser projection.
+                scale += f",scale=trunc(iw*{layout['zoom']}/2)*2:trunc(ih*{layout['zoom']}/2)*2,crop={fw}:{fh}:(iw-ow)*{layout['pan_x']}:(ih-oh)*{layout['pan_y']}"
+            elif fit == "cover":
+                scale += f",crop={fw}:{fh}:(iw-ow)/2:(ih-oh)/2"
+            else:
+                scale += (
+                    f",pad={fw}:{fh}:(ow-iw)/2:(oh-ih)/2:color=0x{layout['background'][1:]}"
+                )
+            filters.append(f"[src{i}]crop={cw}:{ch}:{x}:{y},{scale},setsar=1[r{i}]")
+            labels.append(f"[r{i}]")
+        if len(boxes) > 1:
+            # Frames cover the canvas exactly, with the even rounding remainder assigned below.
+            filters.append(
+                "".join(labels)
+                + f"vstack=inputs={len(boxes)},scale={width}:{height}[composed]"
+            )
+        else:
+            filters.append(
+                "[r0]"
+                + (
+                    f"pad={width}:{height}:0:{round(boxes[0][1]['y'] * height)}:color=0x{layout['background'][1:]}"
+                    if layout["kind"] == "title"
+                    else "null"
+                )
+                + "[composed]"
+            )
     filters.append("[composed]setsar=1[squarepixels]")
     indices = (
         extra_index
@@ -437,9 +445,13 @@ def render(
     burn=True,
     offset=0,
     horizontal=False,
+    source_window=None,
 ):
     edit = editing.Edit.model_validate(edit).model_dump()
     assets.validate(project, edit, check_font=burn)
+    if edit.get('assembly'):
+        from .assembly import render as render_assembly
+        return render_assembly(project,cut,edit,path,job_id,short,burn,offset,horizontal)
     offset = (
         max(0, min(offset, max(0, cut["end"] - cut["start"] - 0.1))) if short else 0
     )
@@ -447,6 +459,11 @@ def render(
         cut["start"] + offset,
         min(cut["end"], cut["start"] + offset + 5) if short else cut["end"],
     )
+    if source_window is not None:
+        start,end=source_window
+        if not cut['start']<=start<end<=cut['end']:
+            raise ValueError('Janela de render fora do corte.')
+        offset=start-cut['start']
     ass = Path(path).with_suffix(".ass")
     ass_edit = copy.deepcopy(edit)
     if not burn:
@@ -490,23 +507,32 @@ def render(
     )
     if horizontal:
         edit["layout"] = editing.Layout().model_dump()
+        edit["camera"] = []
     vf = graph(
         project,
         edit,
         ass
-        if burn or any(e.get("kind", "media") != "media" for e in edit["elements"])
+        if burn or edit.get('texts') or any(e.get("kind", "media") != "media" for e in edit["elements"])
         else None,
         width,
         height,
         {k: v for k, v in inputs.items() if k != "music"},
         offset,
+        start=start,
+        end=end,
+        command_directory=ass.parent,
     )
     af, has_audio = audio_graph(project, edit, track, inputs, end - start, offset)
+    filter_graph = vf + (";" + af if af else "")
+    filter_option = ["-filter_complex", filter_graph]
+    if len(filter_graph) > 7000:
+        script = Path(path).with_suffix(".filters")
+        script.write_text(filter_graph, encoding="utf-8")
+        filter_option = ["-filter_complex_script", str(script)]
     args += [
         "-t",
         end - start,
-        "-filter_complex",
-        vf + (";" + af if af else ""),
+        *filter_option,
         "-map",
         "[outv]",
     ]

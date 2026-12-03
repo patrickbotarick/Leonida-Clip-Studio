@@ -16,3 +16,4 @@ import "./library.css";
 import "./revision.css";
 
 import "./next.css";
+import "./evolution.css";

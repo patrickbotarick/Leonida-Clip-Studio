@@ -8,7 +8,7 @@ from functools import lru_cache
 from PIL import ImageFont
 from . import assets
 
-VERSION = 3
+VERSION = 4
 
 
 def plan(project, edit):
@@ -46,6 +46,15 @@ def plan(project, edit):
         ).hexdigest()
         result["title_pages"] = planned["pages"]
         result["warnings"] = result["warnings"] + planned["warnings"]
+    result['text_pages']=[]
+    for text in edit.get('texts',[]):
+        if not text['enabled'] or not text['text'].strip():continue
+        text_path=assets.styled_font(project,text)
+        text_key=json.dumps(dict(style=text,full=True,blocks=[dict(id='text:'+text['id'],start=text['start'],end=text['end'],text=text['text'],words=[],word_valid=False)]),ensure_ascii=False,sort_keys=True)
+        planned=_plan(str(text_path),text_path.stat().st_mtime_ns,text_key)
+        result['key']=hashlib.sha256((result['key']+planned['key']).encode()).hexdigest()
+        result['text_pages'] += [dict(p,style=text) for p in planned['pages']]
+        result['warnings']=result['warnings']+planned['warnings']
     return result
 
 

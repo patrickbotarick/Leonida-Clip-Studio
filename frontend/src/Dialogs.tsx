@@ -4,6 +4,7 @@ import { api, Cut, Edit, Project, stamp } from "./domain";
 import { Composition } from "./Composition";
 import { PlayerControls } from "./PlayerControls";
 import { PreviewMixer } from "./MediaTools";
+import {sourceSpans,assemblyDuration,outputTime,sourceTime} from './assembly';
 
 export function Dialog({
   title,
@@ -79,6 +80,7 @@ export function ClipReview({
   const video = useRef<HTMLVideoElement>(null),
     extra = useRef<HTMLVideoElement>(null),
     media = useRef<Record<string, HTMLVideoElement | HTMLImageElement>>({});
+  const spanIndex=useRef(0);
   const cut = cuts.find((c) => c.id === current) ?? cuts[0],
     index = cuts.findIndex((c) => c.id === cut.id);
   useEffect(() => {
@@ -89,9 +91,10 @@ export function ClipReview({
       .then((d) => {
         if (!gone) {
           setEdit(d.edit);
-          setAt(cut.start);
+          const first=sourceSpans(d.edit,cut.start,cut.end)[0]?.start??cut.start;
+          spanIndex.current=0;setAt(first);
           if (video.current && video.current.readyState >= 1)
-            video.current.currentTime = cut.start;
+            video.current.currentTime = first;
         }
       })
       .catch((e) => setError(e.message));
@@ -104,8 +107,22 @@ export function ClipReview({
     if (video.current) {
       video.current.currentTime = Math.max(cut.start, Math.min(cut.end, t));
       setAt(video.current.currentTime);
+      if(edit)spanIndex.current=Math.max(0,sourceSpans(edit,cut.start,cut.end).findIndex(p=>t>=p.start&&t<p.end));
     }
   };
+  useEffect(()=>{
+    if(!playing||!edit?.assembly?.length)return;
+    let frame=0;const tick=()=>{
+      const v=video.current,parts=sourceSpans(edit,cut.start,cut.end),p=parts[spanIndex.current];
+      if(v&&!v.paused&&p&&v.currentTime>=p.end-.015){
+        const next=parts[++spanIndex.current];
+        if(next){v.currentTime=next.start;setAt(next.start);}else{v.pause();v.currentTime=p.end;setAt(p.end);return;}
+      }
+      frame=requestAnimationFrame(tick);
+    };frame=requestAnimationFrame(tick);return()=>cancelAnimationFrame(frame);
+  },[playing,edit,current]);
+  const parts=edit?sourceSpans(edit,cut.start,cut.end):[];
+  const assembled=!!edit?.assembly?.length;
   return (
     <Dialog
       title="Revisão ampliada do corte"
@@ -160,12 +177,13 @@ export function ClipReview({
             ref={video}
             className="source-audio"
             src={`/api/projects/${project.id}/files/${project.preview}`}
-            onLoadedMetadata={() => seek(cut.start)}
+            onLoadedMetadata={() => seek(parts[0]?.start??cut.start)}
             onPlay={() => setPlaying(true)}
             onPause={() => setPlaying(false)}
+            onEnded={e=>{const next=parts[spanIndex.current+1];if(assembled&&next){spanIndex.current++;e.currentTarget.currentTime=next.start;void e.currentTarget.play().catch(err=>setError(err.message));}}}
             onTimeUpdate={(e) => {
               setAt(e.currentTarget.currentTime);
-              if (e.currentTarget.currentTime >= cut.end) {
+              if (!assembled && e.currentTarget.currentTime >= cut.end) {
                 e.currentTarget.pause();
                 seek(cut.end);
               }
@@ -174,10 +192,10 @@ export function ClipReview({
           <PlayerControls
             key={cut.id}
             media={video}
-            at={at}
-            start={cut.start}
-            end={cut.end}
-            seek={seek}
+            at={assembled?outputTime(parts,at):at}
+            start={assembled?0:cut.start}
+            end={assembled?assemblyDuration(parts):cut.end}
+            seek={assembled?t=>seek(sourceTime(parts,t)):seek}
             monitor={monitor}
             setMonitor={setMonitor}
           />

@@ -146,6 +146,8 @@ def asset(project, asset_id, kind):
 
 
 def validate(project, edit, check_font=True):
+    for text in edit.get('texts',[]):
+        if text['enabled']:styled_font(project,text)
     if check_font:
         styled_font(project, edit["caption_style"])
         if edit["title_layer"]["enabled"]:
@@ -211,6 +213,7 @@ def render_font_directory(project, edit):
     from .store import DATA
 
     paths = [styled_font(project, edit["caption_style"])]
+    paths += [styled_font(project,t) for t in edit.get('texts',[]) if t['enabled']]
     if edit["title_layer"]["enabled"]:
         paths.append(styled_font(project, edit["title_layer"]))
     signature = hashlib.sha256(

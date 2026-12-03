@@ -38,8 +38,7 @@ async def loopback_only(request: Request, call_next):
         and origin
         and origin
         not in (
-            "http://127.0.0.1:8765",
-            "http://localhost:8765",
+            f"{request.url.scheme}://{request.url.netloc}",
             "http://127.0.0.1:5173",
             "http://localhost:5173",
         )
@@ -229,7 +228,9 @@ def projects():
 
 
 @app.post("/api/import")
-async def import_video(request: Request, filename: str):
+async def import_video(request: Request, filename: str, entry_mode: str = "long"):
+    if entry_mode not in ("long", "clip"):
+        raise ValueError("Escolha vídeo longo ou corte pronto.")
     name = Path(filename.replace("\\", "/")).name
     ext = Path(name).suffix.lower()
     if ext not in (".mp4", ".mkv", ".mov"):
@@ -242,6 +243,7 @@ async def import_video(request: Request, filename: str):
         name=name[:240],
         original_name=name,
         source_kind="file",
+        entry_mode=entry_mode,
         source=str(source),
         workspace=str(directory),
         status="uploading",

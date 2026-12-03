@@ -1,6 +1,10 @@
 import type { Cut, Edit, TimedMedia } from "./domain";
 export type Doc = { cut: Cut; edit: Edit };
 export type ItemKey =
+  | `text:${string}`
+  | `span:${string}`
+  | "camera"
+  | "assembly"
   | `element:${string}`
   | "composition"
   | "audio"
@@ -176,6 +180,7 @@ export function intervalEdit(
     const block =
       key === "title"
         ? d.edit.title_layer
+        : key.startsWith('text:') ? d.edit.texts?.find(t=>key===`text:${t.id}`)
         : d.edit.captions.find((b) => key === `caption:${b.id}`);
     if (!block) return d;
     const t = {
@@ -198,7 +203,7 @@ export function intervalEdit(
           );
     block.start = c.start + next.clip_start;
     block.end = block.start + next.duration;
-    if (key !== "title") {
+    if (key.startsWith('caption:')) {
       const b = block as Edit["captions"][number];
       b.words = [];
       b.word_valid = false;

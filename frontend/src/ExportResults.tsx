@@ -209,6 +209,7 @@ export function ExportResults({
                       <a download href={base + c.srt}>
                         Baixar SRT
                       </a>
+                      {c.publication&&<a download href={base+c.publication}>Texto de publicação</a>}
                       {onEdit && (
                         <button onClick={() => onEdit(c.id, project.id)}>
                           Abrir estado atual no editor
@@ -326,6 +327,7 @@ export function ExportResults({
                         <a href={base + c.srt} download>
                           Baixar SRT
                         </a>
+                        {c.publication&&<a href={base+c.publication} download>Texto de publicação</a>}
                       </div>
                     </details>
                     <details>

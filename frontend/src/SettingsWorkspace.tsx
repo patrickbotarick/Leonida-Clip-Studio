@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import {McpSettings} from './McpSettings';
 type Check = {
   name: string;
   state: string;
@@ -29,6 +30,7 @@ export function SettingsWorkspace({
     ["ollama", "Ollama e análise"],
     ["media", "Mídia e fontes"],
     ["storage", "Armazenamento"],
+    ["mcp", "Codex e MCP"],
     ["advanced", "Diagnóstico avançado"],
   ];
   const checks = diagnostic?.checks ?? [];
@@ -123,7 +125,7 @@ export function SettingsWorkspace({
             <pre>{JSON.stringify(diagnostic?.hardware, null, 2)}</pre>
           </details>
         </>
-      ) : tab === "advanced" ? (
+      ) : tab === 'mcp' ? <McpSettings/> : tab === "advanced" ? (
         children
       ) : (
         <div className="diagnostic-checks">

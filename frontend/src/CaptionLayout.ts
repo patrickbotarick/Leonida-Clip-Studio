@@ -22,6 +22,7 @@ export type CaptionPlan = {
   version: number;
   pages: CaptionPage[];
   title_pages: CaptionPage[];
+  text_pages?: (CaptionPage & {style:CaptionStyle})[];
   warnings: string[];
 };
 const cache = new Map<string, Promise<CaptionPlan>>();
@@ -30,6 +31,7 @@ export function useCaptionPlan(project: Project, edit: Edit) {
       edit.caption_style,
       edit.captions,
       edit.title_layer,
+      edit.texts,
     ]),
     [result, setResult] = useState<CaptionPlan | null>(null),
     [error, setError] = useState("");

@@ -74,6 +74,10 @@ export type TitleLayer = Partial<CaptionStyle> & {
   background: boolean;
 };
 export type Edit = {
+  publication?: {title:string;hook:string;description:string;hashtags:string};
+  assembly?: SourceSpan[];
+  texts?: (TitleLayer & {id:string})[];
+  camera?: CameraPoint[];
   version: number;
   layout: Layout;
   captions: Block[];
@@ -95,6 +99,8 @@ export type Edit = {
       })
     | null;
 };
+export type CameraPoint = { id: string; at: number; transition: number; easing: "smooth" | "linear" | "cut"; label: string; layout: Layout };
+export type SourceSpan = {id:string;start:number;end:number};
 export type Track = { id: string; name: string; visible: boolean };
 export type Element = TimedMedia & {
   kind?: "media" | "rectangle" | "square" | "circle";
@@ -130,6 +136,7 @@ export type MediaAsset = {
   meta: { duration: number; audio: unknown[]; width: number; height: number };
 };
 export type Cut = {
+  filmstrip?: {at:number;file:string}[];
   thumbnail?: string;
   title_origin?: string;
   suggested_title?: string;
@@ -154,6 +161,8 @@ export type Cut = {
   render_preview_offset?: number;
 };
 export type Project = {
+  waveform?: {track:number;duration:number;peaks:number[]};
+  entry_mode?: "long" | "clip";
   id: string;
   name: string;
   status: string;
@@ -221,6 +230,7 @@ export type Project = {
       title: string;
       mp4: string;
       srt: string;
+      publication?: string;
       bytes: number;
       duration: number;
       width: number;

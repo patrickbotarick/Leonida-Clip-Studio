@@ -5,7 +5,7 @@ import traceback
 import time
 from pathlib import Path
 
-from . import media, editing, rendering
+from . import media, editing, rendering, assembly
 from .store import project_dir, put, get, progress
 
 
@@ -118,13 +118,17 @@ def export(project, config, job_id):
                 ):
                     raise ValueError("Limites revisados inválidos.")
                 edit = editing.document(project, cut)
+                delivery_duration = assembly.duration(edit, cut) if config.get('use_edit',True) else end-start
                 sub = folder / (stem + ".srt")
                 captions = (
                     edit["captions"]
                     if config.get("use_edit", True)
                     else project.get("segments", [])
                 )
-                sub.write_text(srt(captions, start, end), encoding="utf-8")
+                if config.get('use_edit',True) and edit.get('assembly'):
+                    sub.write_text(srt(assembly.subtitles(captions,edit,cut),0,delivery_duration),encoding='utf8')
+                else:
+                    sub.write_text(srt(captions, start, end), encoding="utf-8")
                 temp = folder / (stem + ".partial.mp4")
                 if config.get("use_edit", True):
                     if not cut.get("edit") and config["mode"] == "vertical-crop":
@@ -191,26 +195,14 @@ def export(project, config, job_id):
                         f"Exportando clipe {number}/{len(chosen)}",
                     )
                     meta = media.probe(temp)
-                extra = edit.get("extra_video")
-                expects_audio = (
-                    track is not None
-                    or bool(edit.get("music"))
-                    or bool(
-                        extra
-                        and extra["audio_enabled"]
-                        and next(
-                            (
-                                a
-                                for a in project.get("assets", [])
-                                if a["id"] == extra["asset_id"]
-                            ),
-                            {},
-                        )
-                        .get("meta", {})
-                        .get("audio")
-                    )
-                )
-                if abs(meta["duration"] - (end - start)) > 0.2 or len(
+                visible={t['id']:t['visible'] for t in edit['tracks']}
+                audible=[e for e in edit['elements'] if e.get('kind','media')=='media'
+                    and e['visible'] and visible.get(e['track_id'],True) and e['audio_enabled']]
+                if edit.get('music'):audible.append(edit['music'])
+                expects_audio = track is not None or bool(config.get('use_edit',True) and any(
+                    a.get('meta',{}).get('audio') for a in project.get('assets',[])
+                    if any(e['asset_id']==a['id'] for e in audible)))
+                if abs(meta["duration"] - delivery_duration) > 0.2 or len(
                     meta["audio"]
                 ) != int(expects_audio):
                     raise ValueError(
@@ -232,19 +224,25 @@ def export(project, config, job_id):
                     )
                 )
                 meta = media.validate_render(
-                    temp, end - start, expected_size, expects_audio, job_id
+                    temp, delivery_duration, expected_size, expects_audio, job_id
                 )
                 final = folder / (stem + ".mp4")
                 temp.replace(final)
+                publication = edit.get('publication', {})
+                (folder / (stem + '-publicacao.txt')).write_text(
+                    '\n\n'.join([publication.get('title') or cut['title'],
+                        publication.get('hook',''),publication.get('description',''),
+                        publication.get('hashtags','')]), encoding='utf-8')
                 ass = temp.with_suffix(".ass")
                 if ass.exists():
                     ass.replace(folder / (stem + ".ass"))
                 result["cuts"].append(
                     {k: v for k, v in cut.items() if k != "history"}
                     | dict(
-                        duration=end - start,
+                        duration=delivery_duration,
                         mp4=stem + ".mp4",
                         srt=stem + ".srt",
+                        publication=stem + '-publicacao.txt',
                         edit=edit,
                         status="success",
                         bytes=final.stat().st_size,
@@ -298,8 +296,8 @@ def export(project, config, job_id):
                         c["start"],
                         c["end"],
                         c["duration"],
-                        c["method"],
-                        safe(c["rationale"]),
+                        c.get("method", "manual"),
+                        safe(c.get("rationale", "Seleção manual.")),
                     ]
                 )
         result["complete"] = True

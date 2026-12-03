@@ -1,5 +1,18 @@
 # Leonida Clip Studio
 
+## Novidades 0.8 — edição, movimento e MCP
+
+Interface com ações grandes, modos rápido/completo, entrada para corte pronto,
+paleta por tarefas e painel de sugestões. Câmera com pontos temporais de foco,
+zoom e retorno; montagem com divisão, remoção e ordem dos trechos; textos
+independentes, frames reais e forma de onda na timeline. Mapa do episódio,
+contexto da fala e pacote de publicação acompanhando a exportação.
+
+Porta escolhida antes de iniciar, sem encerrar outras aplicações. MCP local
+stdio compartilha os serviços de edição, prévia, histórico e exportação.
+Veja [uso e limites da versão 0.8](docs/VERSION_08.md) e
+[registro das etapas](docs/EVOLUTION_PLAN.md).
+
 ## Novidades 0.7 — player e títulos
 
 Player compartilhado com ±5 s, volume de escuta da mistura inteira, velocidade e
@@ -139,6 +152,18 @@ Detalhes técnicos: [filtros FFmpeg](https://ffmpeg.org/ffmpeg-filters.html) e
 fontTools 4.69.1 está fixado nos arquivos de dependências.
 
 ## Instalar e abrir
+
+### Escolher a porta antes de iniciar
+
+Ao abrir pelo `.bat`, o terminal pergunta a porta antes de iniciar o servidor.
+Enter reutiliza a última porta escolhida (primeira abertura: 8765). Se estiver
+ocupada, escolha outra, por exemplo 8766; nenhum outro processo é encerrado.
+Também é possível iniciar com `Abrir Leonida Clip Studio.bat --port 8766`, ou
+definir `LEONIDA_PORT`. Para execução sem navegador, use `--no-browser`.
+O endereço exibido e a abertura do navegador usam a porta selecionada.
+Uma instância já aberta deste projeto é reutilizada no endereço verificado;
+para mudar sua porta, encerre essa instância com Ctrl+C e abra novamente.
+No desenvolvimento Vite, defina `LEONIDA_PORT` para o proxy usar a mesma porta.
 
 Para clonar ou baixar em outro computador, siga [INSTALACAO.md](INSTALACAO.md).
 O guia lista os pré-requisitos, dependências fixadas, configuração e recursos opcionais.
@@ -305,7 +330,7 @@ Leia [o estado de desenvolvimento](docs/DEVELOPMENT_STATUS.md), [roadmap](docs/R
 [teste guiado](docs/TESTE_INICIAL.md) e [referência UX](docs/UX_REFERENCE.md).
 
 Qualidade editorial exige revisão humana. Não há detecção de jogadas, tracking
-automático de webcam, publicação, editor multifaixa completo, serviços remotos ou
+automático de webcam, publicação direta nas redes, editor multifaixa completo, serviços remotos ou
 REA. Proxies/cópias/PCM/modelos usam disco. Inferência/render interrompidos são
 reprocessados com caches completos, sem prometer retomada interna. Ollama externo
 pode concluir uma requisição já recebida após cancelamento; o app não o encerra.

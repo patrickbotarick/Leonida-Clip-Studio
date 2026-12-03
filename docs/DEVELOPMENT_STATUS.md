@@ -1,3 +1,12 @@
+## Entrega 0.8 — 03/12/2026
+
+Interface, paleta guiada, movimento temporal, montagem interna, textos, MCP local,
+mapa/contexto e pacote de publicação. [Guia da versão](VERSION_08.md) e
+[execução das oito etapas](EVOLUTION_PLAN.md). 139 testes Python, 13 Node e build
+aprovados. QA em cópia do vídeo real: MP4 de 5 s 1080x1920, uma faixa de áudio,
+SRT/TXT e manifesto; 11 documentos pessoais idênticos ao backup. MCP exposto em
+Configurações → Codex e MCP, com configuração copiável; sem inferência embutida.
+
 ## Entrega 0.7 — 28/11/2026
 
 Implementação integrada ao modelo 0.6, sem nova instalação. Player compartilhado,

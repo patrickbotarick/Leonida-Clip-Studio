@@ -29,6 +29,7 @@ export function CanvasControls({
     } | null>(null);
   const key = selection.startsWith("caption:")
     ? "caption"
+    : selection.startsWith('text:') ? 'text'
     : selection.startsWith("element:")
       ? "element"
       : selection;
@@ -36,13 +37,13 @@ export function CanvasControls({
     (e) => selection === `element:${e.id}`,
   );
   const style =
-    key === "caption" ? doc.edit.caption_style : doc.edit.title_layer;
+    key === "caption" ? doc.edit.caption_style : key==='text' ? (doc.edit.texts?.find(t=>selection===`text:${t.id}`)||doc.edit.title_layer) : doc.edit.title_layer;
   const rect: Rect =
     key === "element" && element
       ? element
       : key === "extra_video" && doc.edit.extra_video
         ? doc.edit.extra_video
-        : key === "caption" || key === "title"
+        : key === "caption" || key === "title" || key==='text'
           ? textRect(
               style,
               doc.edit.caption_style.margin,
@@ -50,7 +51,7 @@ export function CanvasControls({
             )
           : { x: 0, y: 0, w: 1, h: 1 };
   if (
-    !["caption", "title", "extra_video", "composition", "element"].includes(key)
+    !["caption", "title", "text", "extra_video", "composition", "element"].includes(key)
   )
     return null;
   if (
@@ -63,6 +64,8 @@ export function CanvasControls({
       ? "Legenda"
       : key === "title"
         ? "Título"
+        : key === "text"
+          ? "Texto"
         : key === "extra_video" || key === "element"
           ? "Elemento adicional"
           : "Composição";
@@ -92,9 +95,10 @@ export function CanvasControls({
       }
     } else if (key === "extra_video" && next.edit.extra_video)
       Object.assign(next.edit.extra_video, moveRect(r, dx, dy, resize));
-    else if (key === "caption" || key === "title") {
+    else if (key === "caption" || key === "title" || key==='text') {
       const target =
-        key === "caption" ? next.edit.caption_style : next.edit.title_layer;
+        key === "caption" ? next.edit.caption_style : key==='text' ? next.edit.texts?.find(t=>selection===`text:${t.id}`) : next.edit.title_layer;
+      if(!target)return;
       const moved = moveRect(r, dx, dy, resize),
         w = bound(moved.w, 0.2, 0.9);
       target.width = w;

@@ -45,6 +45,15 @@ class Word(Strict):
     word: str = Field(max_length=200)
 
 
+class CameraPoint(Strict):
+    id: str = Field(pattern=r"^[a-zA-Z0-9-]{1,80}$")
+    at: float = Field(ge=0)
+    transition: float = Field(default=0.6, ge=0, le=30)
+    easing: str = Field(default="smooth", pattern="^(smooth|linear|cut)$")
+    label: str = Field(default="Enquadramento", max_length=100)
+    layout: Layout
+
+
 class Block(Strict):
     id: str = Field(max_length=100)
     start: float = Field(ge=0)
@@ -131,6 +140,22 @@ class SourceAudio(Strict):
     muted: bool = False
 
 
+class TextLayer(TitleLayer):
+    id: str = Field(pattern=r"^[a-zA-Z0-9-]{1,80}$")
+
+
+class SourceSpan(Strict):
+    id: str = Field(pattern=r"^[a-zA-Z0-9-]{1,80}$")
+    start: float = Field(ge=0)
+    end: float = Field(gt=0)
+
+    @model_validator(mode="after")
+    def interval(self):
+        if self.end-self.start < .05:
+            raise ValueError("Trecho deve ter ao menos 0,05 segundo.")
+        return self
+
+
 class TimedAsset(Strict):
     asset_id: str = Field(pattern=r"^[a-f0-9]{32}$")
     source_start: float = Field(default=0, ge=0)
@@ -190,9 +215,20 @@ class Track(Strict):
     visible: bool = True
 
 
+class Publication(Strict):
+    title: str = Field(default='', max_length=160)
+    hook: str = Field(default='', max_length=300)
+    description: str = Field(default='', max_length=5000)
+    hashtags: str = Field(default='', max_length=1000)
+
+
 class Edit(Strict):
     version: int = Field(default=0, ge=0)
+    publication: Publication = Field(default_factory=Publication)
     layout: Layout = Field(default_factory=Layout)
+    camera: list[CameraPoint] = Field(default_factory=list, max_length=200)
+    assembly: list[SourceSpan] = Field(default_factory=list, max_length=200)
+    texts: list[TextLayer] = Field(default_factory=list, max_length=100)
     captions: list[Block] = Field(default_factory=list, max_length=2000)
     caption_style: CaptionStyle = Field(default_factory=CaptionStyle)
     title_layer: TitleLayer = Field(default_factory=TitleLayer)
@@ -245,6 +281,20 @@ class Edit(Strict):
 
     @model_validator(mode="after")
     def check_tracks(self):
+        ordered=sorted(self.assembly,key=lambda p:p.start)
+        if any(b.start<a.end-.001 for a,b in zip(ordered,ordered[1:])):
+            raise ValueError('Trechos da montagem não podem se sobrepor no original.')
+        for collection in (self.assembly,self.texts):
+            if len({p.id for p in collection}) != len(collection):
+                raise ValueError("IDs de trechos/textos devem ser únicos.")
+        for text in self.texts:
+            if text.end<=text.start:
+                raise ValueError("Intervalo do texto inválido.")
+        if len({p.id for p in self.camera}) != len(self.camera):
+            raise ValueError("IDs dos pontos de câmera devem ser únicos.")
+        times = sorted(p.at for p in self.camera)
+        if any(b-a < 0.001 for a,b in zip(times, times[1:])):
+            raise ValueError("Use momentos diferentes para os pontos de câmera.")
         tids = [t.id for t in self.tracks]
         if len(tids) != len(set(tids)) or len({e.id for e in self.elements}) != len(
             self.elements
@@ -334,6 +384,10 @@ def document(project, cut):
 
 def validate_edit(payload, old, cut, duration):
     edit = Edit.model_validate(payload).model_dump()
+    if any(p["at"] > duration for p in edit["camera"]):
+        raise ValueError("Ponto de câmera fora da duração do original.")
+    if any(p['end']>duration for p in edit['assembly']+edit['texts']):
+        raise ValueError("Trecho/texto fora da duração do original.")
     ids = set()
     previous = {b["id"]: b for b in old.get("captions", [])}
     for block in edit["captions"]:
@@ -424,6 +478,9 @@ def mutate(
                 if changes["title"] != c["title"]:
                     c["title_origin"] = "manual"
                 c.update({k: changes[k] for k in ("start", "end", "title")})
+        if edit.get('assembly'):
+            from .assembly import spans
+            spans(edit,c)
         edit["version"] = current["version"] + 1
         c.update(edit=edit, edited_at=time.time())
         if p.get("editorial") != "completed":

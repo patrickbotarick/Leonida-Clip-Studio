@@ -9,13 +9,90 @@ from pydantic import BaseModel, Field
 
 from . import editing, exporting, youtube, assets, media
 from .store import all_rows, get, identifier, make_job, project_dir, put
+from . import editorial
 
 router = APIRouter(prefix="/api")
+
+
+@router.get('/mcp/config')
+def mcp_config():
+    import sys
+    from .store import ROOT
+    from scripts.mcp_server import TOOLS
+    # Literal TOML strings preserve Windows paths without escaping backslashes.
+    config = ("[mcp_servers.leonida]\ncommand = '" + sys.executable +
+              "'\nargs = ['-m', 'scripts.mcp_server']\ncwd = '" + str(ROOT) + "'\n")
+    return dict(config=config, tools=[t['name'] for t in TOOLS], transport='stdio')
 
 
 class ContextRetry(BaseModel):
     model: str | None = Field(default=None, max_length=150)
     device: str = Field(default="auto", pattern="^(auto|cpu)$")
+
+
+@router.post("/projects/{key}/ready-clip")
+def ready_clip(key: str):
+    idle(key)
+    p = get("projects", key)
+    if not p.get("meta") or not p.get("preview"):
+        raise ValueError("Aguarde a preparação da mídia.")
+    cut = next((c for c in p.get("suggestions", []) if c.get("method") == "direct"), None)
+    if cut is None:
+        cut = dict(id=identifier(), title=p["name"][:160], start=0,
+                   end=p["meta"]["duration"], status="pending", method="direct",
+                   score=0, rationale="Vídeo aberto diretamente para edição.",
+                   criteria="Seleção manual; sem avaliação automática.", excerpt="")
+        p.setdefault("suggestions", []).append(cut)
+        put("projects", p)
+    return dict(cut_id=cut["id"])
+
+
+class QuickStart(BaseModel):
+    ollama_model: str = Field(default='', max_length=150)
+    speech_track: int | None = None
+    model: str = Field(default="base", pattern="^(tiny|base|small|medium|large-v3)$")
+    profile: str = Field(default="Gameplay", pattern="^(Gameplay|Comentário|Geral)$")
+    count: int = Field(default=5, ge=1, le=20)
+    target: float = Field(default=60, ge=10, le=180)
+
+
+@router.post('/projects/{key}/waveform')
+def waveform(key:str):
+    idle(key)
+    p=get('projects',key)
+    track=p.get('audio_settings',{}).get('output_track')
+    media.validate_track(p['meta'],track)
+    return make_job(key,'waveform',dict(track=track))
+
+
+@router.post('/projects/{key}/clips/{cut_id}/filmstrip')
+def filmstrip(key:str,cut_id:str):
+    idle(key)
+    p,c=find(key,cut_id)
+    return make_job(key,'filmstrip',dict(cut_id=cut_id,start=c['start'],end=c['end']))
+
+
+@router.post("/projects/{key}/quick-start")
+def quick_start(key: str, data: QuickStart):
+    idle(key)
+    p = get("projects", key)
+    if not p.get("meta"):
+        raise ValueError("Aguarde a inspeção do vídeo.")
+    media.validate_track(p["meta"], data.speech_track, optional=True)
+    config = dict(profile=data.profile, count=data.count, minimum=max(2, data.target/2),
+                  target=data.target, maximum=min(600, data.target*1.5),
+                  instruction="", scope_start=0, scope_end=p["meta"]["duration"],
+                  aux_tracks=[data.speech_track] if data.speech_track is not None else [],
+                  ollama_address="http://127.0.0.1:11434", ollama_model=data.ollama_model)
+    if p.get("segments"):
+        return make_job(key, "analyze", config)
+    if data.speech_track is None:
+        raise ValueError("Escolha a faixa de fala após ouvi-la, ou use o modo completo para análise por áudio.")
+    p["audio_settings"] = dict(speech_track=data.speech_track, output_track=data.speech_track, aux_tracks=[])
+    put("projects", p)
+    return make_job(key, "transcribe", dict(speech_track=data.speech_track, model=data.model,
+                    device="auto", allow_download=False, scope_start=0,
+                    scope_end=p["meta"]["duration"], next_analyze=config))
 
 
 @router.post("/projects/{key}/contextual")
@@ -268,9 +345,10 @@ def benchmark(key: str, data: Benchmark):
     )
 
 
-def idle(key):
+def idle(key, allow_derived=False):
     if any(
         j["project_id"] == key and j["status"] in ("queued", "running")
+        and not (allow_derived and j['kind'] in ('waveform','filmstrip'))
         for j in all_rows("jobs")
     ):
         raise HTTPException(
@@ -284,6 +362,21 @@ def find(key, cut_id):
     if c is None:
         raise HTTPException(404, "Corte não encontrado")
     return p, c
+
+
+@router.get('/projects/{key}/clips/{cut_id}/story-context')
+def story_context(key:str,cut_id:str):
+    p,c=find(key,cut_id)
+    return editorial.context(p,c)
+
+
+@router.post('/projects/{key}/editorial-proposals')
+def editorial_proposals(key:str,data:editorial.Proposal):
+    idle(key)
+    try:
+        return editorial.add_proposals(key,data)
+    except RuntimeError as exc:
+        raise HTTPException(409,str(exc))
 
 
 class Link(BaseModel):
@@ -365,7 +458,7 @@ class Save(BaseModel):
 
 @router.put("/projects/{key}/clips/{cut_id}")
 def save(key: str, cut_id: str, data: Save):
-    idle(key)
+    idle(key, allow_derived=True)
     assets.validate(get("projects", key), data.edit.model_dump())
     try:
         editing.mutate(
@@ -386,7 +479,7 @@ class Version(BaseModel):
 
 @router.post("/projects/{key}/clips/{cut_id}/history/{action}")
 def history(key: str, cut_id: str, action: str, data: Version):
-    idle(key)
+    idle(key, allow_derived=True)
     if action not in ("undo", "redo"):
         raise HTTPException(404)
     try:
@@ -413,8 +506,13 @@ def feedback(key: str, cut_id: str, data: Feedback):
 @router.get("/projects/{key}/clips/{cut_id}/captions.srt")
 def captions(key: str, cut_id: str):
     p, c = find(key, cut_id)
+    from . import assembly
+    edit=editing.document(p,c)
+    blocks=edit['captions']
+    if edit.get('assembly'):
+        blocks=assembly.subtitles(blocks,edit,c)
     return Response(
-        exporting.srt(editing.document(p, c)["captions"], c["start"], c["end"]),
+        exporting.srt(blocks,0,assembly.duration(edit,c)) if edit.get('assembly') else exporting.srt(blocks,c['start'],c['end']),
         media_type="application/x-subrip",
         headers={
             "Content-Disposition": 'attachment; filename="legendas-corrigidas.srt"'
@@ -443,6 +541,7 @@ def asset(key: str, name: str):
     allowed = {p.get("thumbnail")}
     allowed.update(c.get("render_preview") for c in p.get("suggestions", []))
     allowed.update(c.get("thumbnail") for c in p.get("suggestions", []))
+    allowed.update(frame['file'] for c in p.get('suggestions',[]) for frame in c.get('filmstrip',[]))
     if name not in allowed or Path(name).name != name:
         raise HTTPException(404)
     path = project_dir(key) / name

@@ -37,6 +37,23 @@ def connect():
         db.close()
 
 
+def merge_derived(project, kind):
+    """Publish immutable-media derivatives without overwriting concurrent edits."""
+    with connect() as db:
+        db.execute('BEGIN IMMEDIATE')
+        row=db.execute('SELECT body FROM projects WHERE id=?',(project['id'],)).fetchone()
+        if not row:raise KeyError(project['id'])
+        current=json.loads(row[0])
+        if kind=='waveform':current['waveform']=project['waveform']
+        elif kind=='filmstrip':
+            frames={c['id']:c['filmstrip'] for c in project['suggestions'] if 'filmstrip' in c}
+            for c in current['suggestions']:
+                if c['id'] in frames:c['filmstrip']=frames[c['id']]
+        else:raise ValueError('Derivado desconhecido')
+        current['updated']=time.time()
+        db.execute('UPDATE projects SET body=? WHERE id=?',(json.dumps(current,ensure_ascii=False),current['id']))
+
+
 def put(table, obj):
     assert table in (
         "projects",

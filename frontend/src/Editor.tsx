@@ -14,6 +14,9 @@ import {
   PanelRightClose,
   Volume2,
   Film,
+  Lightbulb,
+  Scissors,
+  Move,
 } from "lucide-react";
 import {
   api,
@@ -36,6 +39,13 @@ import { CaptionPanel } from "./CaptionPanel";
 import { TemplatePreview } from "./TemplatePreview";
 import { FrameDialog } from "./FrameDialog";
 import { Elements } from "./Elements";
+import { CameraPanel } from "./CameraPanel";
+import { AssemblyPanel } from "./AssemblyPanel";
+import { TextLayers } from "./TextLayers";
+import { sourceSpans, assemblyDuration, outputTime,splitSource } from "./assembly";
+import {EditorSuggestions} from './EditorSuggestions';
+import {StoryPanel} from './StoryPanel';
+import {PublicationPanel} from './PublicationPanel';
 import { Doc, ItemKey, reanchor } from "./interaction";
 import { useNotifications } from "./Notifications";
 const serialize = (d: Doc) =>
@@ -70,7 +80,7 @@ export function Editor({
     [dragging, setDragging] = useState(false),
     [timelineHeight, setTimelineHeight] = useState(238);
   const [expandedTools, setExpandedTools] = useState(
-      localStorage.getItem("leonida-tools-expanded") === "true",
+      localStorage.getItem("leonida-tools-expanded") !== "false",
     ),
     [propertyWidth, setPropertyWidth] = useState(
       Number(localStorage.getItem("leonida-properties-width") ?? 350),
@@ -84,8 +94,9 @@ export function Editor({
   const gesture = useRef(false),
     gestureBefore = useRef<Doc | null>(null),
     pendingSave = useRef<Promise<boolean> | null>(null);
+  const playingSpan=useRef(0);
   const [doc, setDoc] = useState<Doc | null>(null),
-    [tool, setTool] = useState("Layout"),
+    [tool, setTool] = useState("Seu corte"),
     [panel, setPanel] = useState(true),
     [saveState, setSaveState] = useState("Carregando"),
     [error, setError] = useState(""),
@@ -126,7 +137,7 @@ export function Editor({
       .then((d) => {
         if (alive.current) {
           accept(d);
-          setAt(d.cut.start);
+          setAt(sourceSpans(d.edit,d.cut.start,d.cut.end)[0]?.start??d.cut.start);
         }
       })
       .catch((e) => setError(e.message));
@@ -256,7 +267,7 @@ export function Editor({
     setSelection(key);
     setPanel(true);
     setTool(
-      key.startsWith("caption:")
+      key==='camera' ? 'Movimento' : key==='assembly'||key.startsWith('span:') ? 'Montagem' : key.startsWith('text:') ? 'Textos' : key.startsWith("caption:")
         ? "Legendas"
         : key === "title"
           ? "Título"
@@ -294,6 +305,7 @@ export function Editor({
       });
   };
   function seek(value: number) {
+    if(draft.current){const parts=sourceSpans(draft.current.edit,draft.current.cut.start,draft.current.cut.end);playingSpan.current=Math.max(0,parts.findIndex(p=>value>=p.start&&value<p.end));}
     setAt(value);
     if (video.current) video.current.currentTime = value;
   }
@@ -301,11 +313,30 @@ export function Editor({
     const v = video.current;
     if (!v || !doc) return;
     if (v.paused) {
-      if (v.currentTime < doc.cut.start || v.currentTime >= doc.cut.end)
+      if(doc.edit.assembly?.length&&tool!=='História'){
+        const parts=sourceSpans(doc.edit,doc.cut.start,doc.cut.end);
+        const i=parts.findIndex(p=>v.currentTime>=p.start&&v.currentTime<p.end);
+        playingSpan.current=Math.max(0,i);
+        if(i<0&&parts.length)v.currentTime=parts[0].start;
+      }
+      if (tool!=='História' && (v.currentTime < doc.cut.start || v.currentTime >= doc.cut.end))
         v.currentTime = doc.cut.start;
       void v.play().catch((e) => setError(e.message));
     } else v.pause();
   }
+  useEffect(()=>{
+    if(!playing||!doc?.edit.assembly?.length||tool==='História')return;
+    let frame=0;
+    const tick=()=>{
+      const v=video.current,parts=sourceSpans(doc.edit,doc.cut.start,doc.cut.end),p=parts[playingSpan.current];
+      if(v&&!v.paused&&p&&v.currentTime>=p.end-.015){
+        const next=parts[++playingSpan.current];
+        if(next){v.currentTime=next.start;setAt(next.start);}else{v.pause();v.currentTime=p.end;setAt(p.end);return;}
+      }
+      frame=requestAnimationFrame(tick);
+    };
+    frame=requestAnimationFrame(tick);return()=>cancelAnimationFrame(frame);
+  },[playing,doc,tool]);
   async function history(action: "undo" | "redo") {
     if (!(await save())) return;
     try {
@@ -337,6 +368,14 @@ export function Editor({
         e.preventDefault();
         toggle();
       }
+      if(e.key.toLowerCase()==='s'&&!e.ctrlKey&&!e.metaKey&&doc){
+        e.preventDefault();const parts=splitSource(doc.edit,doc.cut.start,doc.cut.end,at);
+        if(parts)edit({assembly:parts});else setError('Posicione o cursor dentro de um trecho para dividir.');
+      }
+      if(e.key==='Delete'&&selection.startsWith('span:')&&doc){
+        const parts=sourceSpans(doc.edit,doc.cut.start,doc.cut.end);
+        if(parts.length>1){e.preventDefault();edit({assembly:parts.filter(p=>selection!==`span:${p.id}`)});setSelection('assembly');}
+      }
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
         e.preventDefault();
         seek(
@@ -359,7 +398,7 @@ export function Editor({
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [doc, at]);
+  }, [doc, at,selection]);
   if (!doc)
     return (
       <div className="editor-loading">
@@ -377,6 +416,14 @@ export function Editor({
     edit({ title_layer: { ...t, ...patch } });
   const layoutProps = (patch: Partial<Edit["layout"]>) =>
     edit({ layout: { ...layout, ...patch } });
+  function openTool(name:string) {
+    if(name==='Corrigir texto'||name==='Legendas'){selectItem(`caption:${e.captions[0]?.id??''}`);return;}
+    if(name==='Título'){selectItem('title');return;}
+    if(name==='Áudio'){selectItem('audio');return;}
+    if(name==='Vídeo adicional'){selectItem('extra_video');return;}
+    setSelection(name==='Movimento'?'camera':name==='Montagem'?'assembly':name==='Estilo da legenda'?`caption:${e.captions[0]?.id??''}`:'composition');
+    setTool(name);setPanel(true);
+  }
   return (
     <div
       className={`clip-editor ${expandedTools ? "tools-expanded" : "tools-compact"}`}
@@ -490,39 +537,17 @@ export function Editor({
             <span>Ferramentas</span>
           </button>
           {[
-            ["Layout", LayoutTemplate],
-            ["Enquadramento", Scan],
-            ["Legendas", Captions],
-            ["Título", Type],
-            ["Áudio", Volume2],
-            ["Vídeo adicional", Film],
-          ].map(([name, Icon]) => {
-            const I = Icon as typeof Type;
-            return (
-              <button
-                key={String(name)}
-                title={String(name)}
-                aria-label={String(name)}
-                className={tool === name ? "active" : ""}
-                onClick={() => {
-                  if (name === "Legendas")
-                    selectItem(`caption:${e.captions[0]?.id ?? ""}`);
-                  else if (name === "Título") selectItem("title");
-                  else if (name === "Áudio") selectItem("audio");
-                  else if (name === "Vídeo adicional")
-                    selectItem("extra_video");
-                  else {
-                    setSelection("composition");
-                    setTool(String(name));
-                    setPanel(true);
-                  }
-                }}
-              >
-                <I size={21} />
-                <span>{String(name)}</span>
-              </button>
-            );
-          })}
+            {group:'Seu corte',tools:[['Seu corte',Lightbulb,'Sugestões de edição']]},
+            {group:'Legendas e texto',tools:[['Estilo da legenda',Captions,'Aparência da legenda'],['Corrigir texto',Type,'Corrigir transcrição'],['Título',Type,'Título e gancho'],['Textos',Type,'Textos independentes']]},
+            {group:'Câmera',tools:[['Layout',LayoutTemplate,'Composição'],['Enquadramento',Scan,'Webcam e gameplay'],['Movimento',Move,'Foco, zoom e retorno']]},
+            {group:'Cortes',tools:[['Início e fim',Scissors,'Início e fim'],['Montagem',Film,'Dividir e montar'],['História',Film,'Fechar a história'],['Publicação',Type,'Pacote de publicação']]},
+            {group:'Mídia',tools:[['Vídeo adicional',Film,'Imagens, vídeos e formas'],['Áudio',Volume2,'Áudio e música']]},
+          ].map(({group,tools})=><section className="tool-group" key={group} aria-label={group}>
+            <h3>{group}</h3>{tools.map(([name,Icon,label])=>{
+              const I=Icon as typeof Type;const id=String(name);
+              return <button key={id} title={String(label)} aria-label={id} aria-pressed={tool===id||(id==='Corrigir texto'&&tool==='Legendas')} className={tool===id?'active':''} onClick={()=>openTool(id)}><I size={21}/><span>{String(label)}</span></button>;
+            })}
+          </section>)}
           <button
             aria-label="Recolher propriedades"
             onClick={() => setPanel(!panel)}
@@ -586,7 +611,7 @@ export function Editor({
             <span>
               Clipe{" "}
               <b className="mono">
-                {stamp(clamp(at - cut.start, 0, interval))} / {stamp(interval)}
+                {e.assembly?.length ? `${stamp(outputTime(sourceSpans(e,cut.start,cut.end),at))} / ${stamp(assemblyDuration(sourceSpans(e,cut.start,cut.end)))}` : `${stamp(clamp(at-cut.start,0,interval))} / ${stamp(interval)}`}
               </b>
             </span>
             <span>
@@ -595,6 +620,7 @@ export function Editor({
           </div>
           <span className="preview-label">Prévia do navegador aproximada</span>
           <button
+            disabled={!!e.assembly?.length&&!sourceSpans(e,cut.start,cut.end).some(p=>at>=p.start&&at<p.end)}
             onClick={() => {
               void save().then(async (ok) => {
                 if (ok) {
@@ -619,9 +645,8 @@ export function Editor({
             Gerar prévia fiel de 5 segundos
           </button>
           <small>
-            A prévia começa no cursor atual ·{" "}
-            {stamp(Math.max(0, at - cut.start))} do clipe. Posicione-o sobre a
-            música ou camada adicional.
+            A prévia começa no cursor · original {stamp(at)}
+            {e.assembly?.length ? ` · montagem ${stamp(outputTime(sourceSpans(e,cut.start,cut.end),at))}` : ` · clipe ${stamp(Math.max(0,at-cut.start))}`}. Posicione-o sobre um trecho mantido.
           </small>
           {faithful && (
             <div
@@ -630,7 +655,7 @@ export function Editor({
               aria-label="Prévia fiel da composição"
             >
               {project.suggestions.find((c) => c.id === cutId)
-                ?.render_engine_version !== 7 ||
+                ?.render_engine_version !== 9 ||
               project.suggestions.find((c) => c.id === cutId)
                 ?.render_preview_version !== e.version ||
               serialize(doc) !== saved.current ||
@@ -664,13 +689,26 @@ export function Editor({
             src={source}
             className="source-audio"
             preload="metadata"
-            onLoadedMetadata={() => seek(cut.start)}
+            onLoadedMetadata={() => seek(sourceSpans(e,cut.start,cut.end)[0]?.start??cut.start)}
             onPlay={() => setPlaying(true)}
             onPause={() => setPlaying(false)}
+            onEnded={(ev)=>{
+              if(!e.assembly?.length)return;
+              const parts=sourceSpans(e,cut.start,cut.end),next=parts[playingSpan.current+1];
+              if(next){playingSpan.current++;ev.currentTarget.currentTime=next.start;void ev.currentTarget.play().catch(err=>setError(err.message));}
+            }}
             onTimeUpdate={(ev) => {
               const v = ev.currentTarget;
+              if(e.assembly?.length && !v.paused && tool!=='História') {
+                const parts=sourceSpans(e,cut.start,cut.end),part=parts[playingSpan.current];
+                if(part && v.currentTime>=part.end-.005){
+                  const next=parts[++playingSpan.current];
+                  if(next){v.currentTime=next.start;setAt(next.start);return;}
+                  v.pause();v.currentTime=part.end;setAt(part.end);return;
+                }
+              }
               setAt(v.currentTime);
-              if (v.currentTime >= cut.end) {
+              if (tool!=='História' && v.currentTime >= cut.end) {
                 v.pause();
                 v.currentTime = cut.end;
               }
@@ -742,6 +780,14 @@ export function Editor({
                 ×
               </button>
             </div>
+            {tool === 'Seu corte' && <EditorSuggestions edit={e} start={cut.start} end={cut.end} open={openTool}/>}
+            {tool === 'História' && <StoryPanel project={project} doc={doc} change={applyDoc} seek={seek}/>}
+            {tool === 'Publicação' && <PublicationPanel edit={e} title={cut.title} change={edit}/>}
+            {tool === 'Estilo da legenda' && <CaptionAppearance project={project} edit={e} change={edit} refresh={onRefresh}/>}
+            {tool !== 'Seu corte' && <button className="back-suggestions" onClick={()=>openTool('Seu corte')}><Lightbulb size={16}/>Ver sugestões para este corte</button>}
+            {tool === "Movimento" && <CameraPanel edit={e} at={at} start={cut.start} end={cut.end} change={edit} seek={seek}/>}
+            {tool === 'Montagem' && <AssemblyPanel edit={e} at={at} start={cut.start} end={cut.end} change={edit} seek={seek}/>}
+            {tool === 'Textos' && <TextLayers project={project} edit={e} at={at} start={cut.start} end={cut.end} change={edit} refresh={onRefresh} selected={selection} select={selectItem}/>}
             {tool === "Áudio" && (
               <MediaTools
                 project={project}
@@ -767,7 +813,7 @@ export function Editor({
                 select={(s) => selectItem(s as ItemKey)}
               />
             )}
-            {selection === "composition" && (
+            {selection === "composition" && tool === 'Layout' && (
               <MediaTools
                 project={project}
                 edit={e}
@@ -780,8 +826,8 @@ export function Editor({
                 onMusic={() => selectItem("music")}
               />
             )}
-            {selection === "composition" && (
-              <details className="source-interval">
+            {selection === "composition" && ['Layout','Início e fim'].includes(tool) && (
+              <details className="source-interval" open={tool==='Início e fim'}>
                 <summary>Intervalo no original · ajuste preciso</summary>
                 <p className="small muted">
                   Ao mover a entrada, elementos mantêm a posição no conteúdo
@@ -1203,6 +1249,8 @@ export function Editor({
         cancel={cancelGesture}
         height={timelineHeight}
         setHeight={setTimelineHeight}
+        toggle={toggle}
+        playing={playing}
       />
     </div>
   );

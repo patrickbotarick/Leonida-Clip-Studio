@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Project, stamp } from "./domain";
+import { Project, stamp, api } from "./domain";
+import {sourceSpans,splitSource,assemblyDuration,outputTime} from './assembly';
 import {
   Doc,
   ItemKey,
@@ -23,6 +24,8 @@ export function Timeline({
   cancel,
   height,
   setHeight,
+  toggle,
+  playing,
 }: {
   doc: Doc;
   project: Project;
@@ -36,11 +39,14 @@ export function Timeline({
   cancel: () => void;
   height: number;
   setHeight: (n: number) => void;
+  toggle:()=>void;
+  playing:boolean;
 }) {
   const [zoom, setZoom] = useState(1),
     [context, setContext] = useState(false),
     [view, setView] = useState({ start: doc.cut.start, end: doc.cut.end }),
     [width, setWidth] = useState(600);
+  const [waveError,setWaveError]=useState('');
   const scroll = useRef<HTMLDivElement>(null),
     drag = useRef<{
       key: ItemKey;
@@ -311,13 +317,17 @@ export function Timeline({
       />
       <div className="timeline-toolbar">
         <strong>Timeline</strong>
+        <button onClick={()=>{setWaveError('');void api(`/projects/${project.id}/clips/${c.id}/filmstrip`,{}).catch(e=>setWaveError(e.message));}}>Carregar frames</button>
+        <button title="Dividir o vídeo principal no cursor (S)" onClick={()=>{const parts=splitSource(e,c.start,c.end,at);if(parts){onChange({...doc,edit:{...e,assembly:parts}});select('assembly');}else setWaveError('Posicione o cursor dentro de um trecho para dividir.');}}>Dividir <kbd>S</kbd></button>
+        <button disabled={!selection.startsWith('span:')||sourceSpans(e,c.start,c.end).length<2} onClick={()=>{onChange({...doc,edit:{...e,assembly:sourceSpans(e,c.start,c.end).filter(p=>selection!==`span:${p.id}`)}});select('assembly');}}>Remover trecho <kbd>Del</kbd></button>
+        <div className="timeline-transport"><button aria-label="Voltar um segundo" onClick={()=>seek(Math.max(c.start,at-1))}>−1 s</button><button aria-label={playing?'Pausar na timeline':'Reproduzir na timeline'} onClick={toggle}>{playing?'Pausar':'Reproduzir'}</button><button aria-label="Avançar um segundo" onClick={()=>seek(Math.min(c.end,at+1))}>+1 s</button></div>
         <span className="mono">
           {at < c.start
             ? `Contexto anterior · ${stamp(c.start - at)} antes`
             : at > c.end
               ? `Contexto posterior · ${stamp(at - c.end)} depois`
-              : stamp(at - c.start)}{" "}
-          / {stamp(total)}
+              : stamp(e.assembly?.length?outputTime(sourceSpans(e,c.start,c.end),at):at - c.start)}{" "}
+          / {stamp(e.assembly?.length?assemblyDuration(sourceSpans(e,c.start,c.end)):total)}
         </span>
         <small>Original {stamp(at)}</small>
         <button
@@ -383,6 +393,10 @@ export function Timeline({
               {!t.visible ? " · oculta" : ""}
             </button>
           ))}
+          {(e.texts||[]).map((t,i)=><button key={t.id} onClick={()=>select(`text:${t.id}`)}>Texto {i+1}</button>)}
+          <button onClick={()=>select('camera')}>Câmera</button>
+          <button onClick={()=>select('assembly')}>Montagem</button>
+          <button onClick={()=>select('audio')}>Forma de onda</button>
         </div>
         <div ref={scroll} className="timeline-scroll">
           <div
@@ -453,6 +467,10 @@ export function Timeline({
               )}
             </div>
             <div className="track">
+              <div className="timeline-frames" aria-hidden="true">{(project.suggestions.find(x=>x.id===c.id)?.filmstrip||[]).map((frame,i,list)=>{
+                const until=list[i+1]?.at??c.end;
+                return <img key={frame.file} src={`/api/projects/${project.id}/assets/${frame.file}`} alt="" style={{left:px(frame.at),width:Math.max(1,(until-frame.at)*pps)}}/>;
+              })}</div>
               {block("composition", "Vídeo principal", c.start, c.end, "video")}
             </div>
             <div className="track captions">
@@ -506,6 +524,10 @@ export function Timeline({
                   )}
               </div>
             ))}
+            {(e.texts||[]).map((t,i)=><div className="track" key={t.id}>{t.enabled&&block(`text:${t.id}`,t.text||`Texto ${i+1}`,t.start,t.end,'title')}</div>)}
+            <div className="track camera-track">{(e.camera||[]).filter(p=>p.at>=view.start&&p.at<=view.end).map(p=><button key={p.id} className="camera-marker" title={`${p.label} · ${stamp(p.at-c.start)}`} style={{left:px(p.at)}} onClick={()=>{seek(p.at);select('camera');}}>◆</button>)}</div>
+            <div className="track assembly-track">{sourceSpans(e,c.start,c.end).map((p,i)=><button key={p.id} aria-pressed={selection===`span:${p.id}`} style={{left:px(p.start),width:Math.max(24,(p.end-p.start)*pps)}} onClick={()=>{seek(p.start);select(`span:${p.id}`);}}>Trecho {i+1}</button>)}</div>
+            <div className="track waveform-track">{project.waveform ? <svg width={contentWidth} height="32" aria-label="Forma de onda do áudio original" role="img">{project.waveform.peaks.map((peak,i)=>{const time=i/project.waveform!.peaks.length*project.waveform!.duration;return time>=view.start&&time<=view.end?<line key={i} x1={px(time)} x2={px(time)} y1={16-peak*14} y2={16+peak*14} stroke="#56dcd5" strokeWidth="1.5"/>:null;})}</svg> : <button onClick={()=>{setWaveError('');void api(`/projects/${project.id}/waveform`,{}).catch(e=>setWaveError(e.message));}}>Calcular forma de onda</button>}{waveError&&<span role="alert">{waveError}</span>}</div>
             <button
               className="timeline-cursor"
               aria-label="Arrastar cursor"

@@ -98,6 +98,27 @@ def execute(job_id):
         )
         put("projects", project)
         project["preview"] = media.preview(project, track, job_id)
+    elif kind == 'filmstrip':
+        cut=next(c for c in project['suggestions'] if c['id']==config['cut_id'])
+        frames=[]
+        for i in range(10):
+            at=config['start']+(config['end']-config['start'])*i/10
+            name=f"filmstrip-{cut['id']}-{i}.jpg"
+            media.ffmpeg(['-ss',at,'-i',project['source'],'-frames:v','1','-vf','scale=160:-2',project_dir(project['id'])/name],job_id)
+            frames.append(dict(at=at,file=name))
+        cut['filmstrip']=frames
+    elif kind == 'waveform':
+        import wave
+        import numpy as np
+        path=media.audio(project,config['track'],0,project['meta']['duration'],job_id)
+        with wave.open(str(path),'rb') as wav:
+            count=wav.getnframes();bins=min(1200,max(1,count));peaks=[]
+            for i in range(bins):
+                a,b=count*i//bins,count*(i+1)//bins
+                wav.setpos(a)
+                samples=np.frombuffer(wav.readframes(b-a),dtype='<i2')
+                peaks.append(round(float(np.max(np.abs(samples.astype(np.int32))))/32768,5) if samples.size else 0)
+        project['waveform']=dict(track=config['track'],duration=project['meta']['duration'],peaks=peaks)
     elif kind == "preview":
         project["preview"] = media.preview(project, config.get("track"), job_id)
         project["preview_track"] = config.get("track")
@@ -320,9 +341,12 @@ def execute(job_id):
         meta = rendering.render(
             project, cut, edit, temp, job_id, short=True, burn=True, offset=offset
         )
+        from . import assembly
+        remaining = (assembly.duration(edit,cut) - assembly.source_to_output(
+            assembly.spans(edit,cut),cut['start']+offset)) if edit.get('assembly') else cut['end']-cut['start']-offset
         media.validate_render(
             temp,
-            min(5, cut["end"] - cut["start"] - offset),
+            min(5, remaining),
             (1080, 1920),
             bool(meta["audio"]),
             job_id,
@@ -331,7 +355,7 @@ def execute(job_id):
         cut.update(
             render_preview=name,
             render_preview_version=edit["version"],
-            render_engine_version=7,
+            render_engine_version=9,
             render_preview_offset=offset,
         )
     elif kind == "clip-thumbnails":
@@ -394,7 +418,11 @@ def execute(job_id):
         )
         project["thumbnail"] = poster.name
     progress(job_id, "Salvando resultados")
-    put("projects", project)
+    if kind in ('waveform','filmstrip'):
+        from .store import merge_derived
+        merge_derived(project,kind)
+    else:
+        put("projects", project)
     job = get("jobs", job_id)
     if kind == "contextual" and project["analysis_diagnostic"]["kind"] != "success":
         job.update(

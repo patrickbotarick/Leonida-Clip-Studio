@@ -41,6 +41,8 @@ import { PreviewMixer } from "./MediaTools";
 import { ClipReview, TitleTools } from "./Dialogs";
 import { TemplatePreview } from "./TemplatePreview";
 import { Library, ProjectActions, ProjectSummary } from "./Library";
+import { QuickSetup } from "./QuickSetup";
+import { EpisodeMap } from "./EpisodeMap";
 
 type Diagnostic = {
   checks?: {
@@ -59,6 +61,10 @@ type Diagnostic = {
   tools: Record<string, string>;
 };
 export function Studio() {
+  const [mode, setMode] = useState(localStorage.getItem("leonida-mode") || "quick");
+  const [entryMode, setEntryMode] = useState<"long" | "clip">("long");
+  const [directProject, setDirectProject] = useState("");
+  function switchMode(next: string) { setMode(next); localStorage.setItem("leonida-mode", next); }
   const { notify } = useNotifications();
   const setNotice = (message: string) => {
     if (message) notify(message);
@@ -250,7 +256,7 @@ export function Studio() {
     setError("");
     const req = new XMLHttpRequest();
     xhr.current = req;
-    req.open("POST", "/api/import?filename=" + encodeURIComponent(file.name));
+    req.open("POST", "/api/import?entry_mode=" + entryMode + "&filename=" + encodeURIComponent(file.name));
     req.setRequestHeader("Content-Type", "application/octet-stream");
     req.upload.onprogress = (ev) => {
       if (ev.lengthComputable)
@@ -264,6 +270,7 @@ export function Studio() {
           throw new Error(result.detail || "Falha na importação");
         setKey(result.project_id);
         setPage("analysis");
+        if (entryMode === "clip") setDirectProject(result.project_id);
         void refresh();
       } catch (e) {
         setError((e as Error).message);
@@ -295,6 +302,15 @@ export function Studio() {
     setPlaying("");
     setEditor(c.id);
   }
+  useEffect(() => {
+    if (!directProject || project?.id !== directProject || !project.meta || !project.preview || busy) return;
+    const id = directProject;
+    setDirectProject("");
+    void (async () => {
+      try { const result = await api<{cut_id:string}>(`/projects/${id}/ready-clip`, {}); await refresh(); setPage("projects"); setEditor(result.cut_id); }
+      catch(e) { setError((e as Error).message); }
+    })();
+  }, [directProject, project?.id, project?.preview, busy]);
   async function review(c: Cut, status: string) {
     await api(
       `/projects/${key}/suggestions/${c.id}`,
@@ -593,7 +609,8 @@ export function Studio() {
         <button
           className="rail-collapse"
           onClick={() => setCollapsed(!collapsed)}
-          aria-label="Recolher navegação"
+          aria-label={collapsed ? "Expandir navegação" : "Recolher navegação"}
+          aria-expanded={!collapsed}
         >
           <ChevronLeft size={15} />
         </button>
@@ -690,9 +707,10 @@ export function Studio() {
             </h1>
           </div>
           {page !== "settings" && (
-            <button className="primary" onClick={() => setPage("new")}>
-              <Plus size={17} /> Novo vídeo
-            </button>
+            <div className="header-actions"><div className="mode-switch" role="group" aria-label="Modo de trabalho">
+              <button aria-pressed={mode === "quick"} onClick={() => switchMode("quick")}>Rápido</button>
+              <button aria-pressed={mode === "complete"} onClick={() => switchMode("complete")}>Completo</button>
+            </div><button className="primary" onClick={() => setPage("new")}><Plus size={17} /> Novo vídeo</button></div>
           )}
         </header>
         {project && page !== "library" && page !== "settings" && (
@@ -716,6 +734,9 @@ export function Studio() {
             />
           </div>
         )}
+        {project && ["analysis", "projects", "exports"].includes(page) && <nav className="project-steps" aria-label="Etapas do projeto">
+          {[['analysis','1','Preparar'],['projects','2','Selecionar e editar'],['exports','3','Exportar']].map(([id,n,label]) => <button key={id} aria-current={page===id ? "step" : undefined} onClick={() => setPage(id)}><span>{n}</span>{label}</button>)}
+        </nav>}
         <input
           ref={input}
           type="file"
@@ -754,7 +775,10 @@ export function Studio() {
           }}
         />
         {page === "library" ? (
-          <Library
+          <><section className="entry-choices" aria-label="Começar um projeto">
+            <button className="entry-card" onClick={() => {setEntryMode("long"); setPage("new");}}><Scissors size={30}/><span><strong>Gerar cortes de vídeo longo</strong><small>Encontre os momentos. Prepare sua próxima publicação.</small></span><ChevronRight/></button>
+            <button className="entry-card" onClick={() => {setEntryMode("clip"); setPage("new");}}><Film size={30}/><span><strong>Editar um corte pronto</strong><small>Abra no editor e trabalhe no seu ritmo.</small></span><ChevronRight/></button>
+          </section><Library
             projects={projects}
             open={choose}
             refresh={refresh}
@@ -765,15 +789,15 @@ export function Studio() {
                 setProject(null);
               }
             }}
-          />
+          /></>
         ) : page === "new" ? (
-          <section className="new-video">
+          <><div className="entry-intent" role="group" aria-label="Objetivo do vídeo"><button aria-pressed={entryMode==='long'} onClick={() => setEntryMode('long')}>Vídeo longo · gerar cortes</button><button aria-pressed={entryMode==='clip'} onClick={() => setEntryMode('clip')}>Corte pronto · editar direto</button></div><section className="new-video">
             <div className="import-local panel">
               <span className="import-icon">
                 <FolderOpen size={34} />
               </span>
               <div className="eyebrow">GRAVAÇÃO ORIGINAL</div>
-              <h2>Um arquivo. Todas as suas faixas.</h2>
+              <h2>{entryMode === "clip" ? "Seu corte, aberto para criar." : "Um vídeo. Muitos momentos."}</h2>
               <p>
                 Importe sua gravação para escolher microfone, jogo, Discord ou
                 mix pelo conteúdo.
@@ -882,6 +906,7 @@ export function Studio() {
                           confirmed: true,
                           continue_from: usePrevious ? continueFrom : null,
                         });
+                        if (entryMode === "clip") setDirectProject(key);
                         setNotice(
                           "Download confirmado. Você pode cancelar ou repetir a etapa no histórico.",
                         );
@@ -902,7 +927,7 @@ export function Studio() {
                 </div>
               )}
             </div>
-          </section>
+          </section></>
         ) : page === "analysis" ? (
           project ? (
             <>
@@ -935,9 +960,10 @@ export function Studio() {
                   )}
                 </div>
               )}
-              <div className="legacy-host" key={key}>
+              {mode === "quick" ? <QuickSetup key={key} project={project} busy={busy} refresh={refresh} complete={() => switchMode("complete")}/> : <div className="legacy-host" key={key}>
                 <LegacyStudio projectId={key} />
-              </div>
+              </div>}
+              {project.meta && project.preview && <button disabled={busy} onClick={() => setDirectProject(key)}>Abrir vídeo inteiro no editor</button>}
             </>
           ) : (
             <p>Escolha ou importe um vídeo primeiro.</p>
@@ -1243,6 +1269,7 @@ export function Studio() {
                   }
                   refresh={() => void refresh()}
                 />
+                <EpisodeMap project={project} open={id=>setReviewing(id)}/>
                 <div className="gallery-controls">
                   <div className="filter-tabs">
                     {[
@@ -1488,7 +1515,7 @@ export function Studio() {
           </details>
         )}
         <footer>
-          LEONIDA CLIP STUDIO <span>Local · versão 0.7</span>
+          LEONIDA CLIP STUDIO <span>Local · versão 0.8</span>
           <span>Importar. Analisar. Escolher. Editar. Exportar.</span>
         </footer>
       </main>
@@ -1650,12 +1677,14 @@ function ClipCard({
           <span>
             {cut.method === "ollama"
               ? "CONTEXTO LOCAL"
+              : cut.method === 'direct' ? 'EDIÇÃO DIRETA'
+              : cut.method === 'assistant' ? 'PROPOSTA DO ASSISTENTE'
               : "SINAIS DE FALA / ÁUDIO"}
           </span>
-          <span className="priority" title={cut.criteria}>
+          {!['direct','assistant'].includes(cut.method) && <span className="priority" title={cut.criteria}>
             {cut.score.toFixed(0)}
             <small>/100</small>
-          </span>
+          </span>}
         </div>
         <input
           aria-label={`Título ${cut.id}`}
